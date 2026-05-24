@@ -1,4 +1,4 @@
-import { FilesetResolver, FaceLandmarker } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision/vision_bundle.js";
+﻿import { FilesetResolver, FaceLandmarker } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision/vision_bundle.js";
 import { calcMmPerPx, getCoord } from './utils.js';
 import { CFG } from './config.js';
 import { RestEvaluator } from './modules/eval_rest.js';
@@ -47,6 +47,7 @@ const finalDetails = document.getElementById('final-details');
 const btnFinalHome = document.getElementById('btn-final-home');
 const btnPdf = document.getElementById('btn-pdf');
 const pdfRoot = document.getElementById('pdf-root');
+const languageToggle = document.getElementById('language-toggle');
 
 // ウィンク結果表示用
 const winkResultBox = document.getElementById('wink-result-box');
@@ -71,6 +72,7 @@ let currentEvaluator = null; // 現在の評価クラスインスタンス
 let isFrontCamera = true; // デフォルトはインカメラ
 let currentStream = null; // ストリーム保持用
 let isMeasuring = false;
+let currentLang = localStorage.getItem('uiLang') === 'en' ? 'en' : 'ja';
 
 // 頬候補点（試行用）: { left: number[], right: number[] }
 let cheekCandidatePreview = null;
@@ -160,8 +162,8 @@ function resetWinkState() {
 }
 
 function setInstructionButtonLabel(mode) {
-    const ui = MODE_UI[mode] ?? MODE_UI.rest;
-    const label = ui.startButtonText ?? 'カメラを起動する';
+    const ui = getModeUi(mode);
+    const label = ui.startButtonText ?? t('buttons.startCamera');
     btnStartCamera.innerText = label;
 }
 
@@ -171,7 +173,7 @@ function setResultViewMode(mode) {
         resultImg.classList.add('hidden');
         if (winkResultBox) winkResultBox.classList.remove('hidden');
         if (resultTableHeadRow) {
-            resultTableHeadRow.innerHTML = '<th>項目</th><th>右目</th><th>左目</th>';
+            resultTableHeadRow.innerHTML = `<th>${t('table.item')}</th><th>${t('labels.rightEye')}</th><th>${t('labels.leftEye')}</th>`;
         }
         return;
     }
@@ -180,7 +182,7 @@ function setResultViewMode(mode) {
     resultImg.classList.remove('hidden');
     if (winkResultBox) winkResultBox.classList.add('hidden');
     if (resultTableHeadRow) {
-        resultTableHeadRow.innerHTML = defaultResultTableHeadHtml;
+        resultTableHeadRow.innerHTML = `<th>${t('table.item')}</th><th>${t('table.measurement')}</th><th>${t('table.points')}</th>`;
     }
 }
 
@@ -238,7 +240,7 @@ function updateAllProgress() {
     const step = sequenceManager.currentStep();
     const idx = sequenceManager.currentStepIndex + 1;
     const total = ALL_STEPS.length;
-    const text = step ? `STEP ${idx}/${total} : ${step.name}` : '';
+    const text = step ? `${t('progress.step')} ${idx}/${total} : ${getModeName(step.id)}` : '';
     allProgressEls.forEach(el => {
         el.textContent = text;
         el.classList.remove('hidden');
@@ -294,12 +296,12 @@ function showFinalResults() {
     finalDetails.innerHTML = '';
     sequenceManager.results.forEach((r, idx) => {
         const tr = document.createElement('tr');
-        tr.innerHTML = `<td>${idx + 1}. ${r.name}</td><td>${r.score} 点</td>`;
+        tr.innerHTML = `<td>${idx + 1}. ${getModeName(r.id)}</td><td>${r.score} ${t('units.points')}</td>`;
         finalDetails.appendChild(tr);
     });
 
     const totalRow = document.createElement('tr');
-    totalRow.innerHTML = `<td><strong>合計</strong></td><td><strong>${total} 点</strong></td>`;
+    totalRow.innerHTML = `<td><strong>${t('final.totalScore')}</strong></td><td><strong>${total} ${t('units.points')}</strong></td>`;
     finalDetails.appendChild(totalRow);
 
     menuView.classList.add('hidden');
@@ -404,9 +406,269 @@ const MODE_UI = {
     }
 };
 
+const MODE_UI_EN = {
+    rest: {
+        instructionTitle: 'Resting Face Assessment',
+        stepTexts: [
+            'Face straight ahead and look toward the camera.',
+            'Align your face with the <span class="highlight">green guide</span> shown on the screen.',
+            'Relax your face, then press the capture button.'
+        ],
+        evalTitle: 'Resting Face Assessment'
+    },
+    eee: {
+        instructionTitle: 'Showing Teeth Assessment',
+        stepTexts: [
+            'After the "3, 2, 1" countdown,',
+            'Say "eee" with full effort and spread your mouth sideways to show your teeth.',
+            'Hold it for 3 seconds, then relax.'
+        ],
+        evalTitle: 'Showing Teeth Assessment'
+    },
+    wrinkle: {
+        instructionTitle: 'Forehead Wrinkle Assessment',
+        stepTexts: [
+            'After the "3, 2, 1" countdown,',
+            '<span class="highlight">Raise your eyebrows firmly</span> upward.',
+            'Make a surprised expression, as if creating wrinkles on your forehead.'
+        ],
+        evalTitle: 'Forehead Wrinkle Assessment'
+    },
+    nose: {
+        instructionTitle: 'Nose Wing Movement Assessment',
+        stepTexts: [
+            'After the "3, 2, 1" countdown,',
+            '<span class="highlight">Widen your nostrils sideways</span> as much as you can.',
+            'Keep your mouth closed while doing this.'
+        ],
+        evalTitle: 'Nose Wing Movement Assessment'
+    },
+    henoji: {
+        instructionTitle: 'Downturned Mouth Assessment',
+        stepTexts: [
+            'After the "3, 2, 1" countdown,',
+            'Pull both corners of your mouth downward to make a dissatisfied expression.',
+            'Pull the mouth corners down toward your neck enough that your lower teeth may show.'
+        ],
+        evalTitle: 'Downturned Mouth Assessment'
+    },
+    whistle: {
+        instructionTitle: 'Whistle / Lip Pucker Assessment',
+        stepTexts: [
+            'After the "3, 2, 1" countdown,',
+            'Push your lips forward as if whistling and <span class="highlight">pucker strongly</span>.',
+            'Then return to neutral. Measurement lasts 3 seconds.'
+        ],
+        evalTitle: 'Whistle / Lip Pucker Assessment'
+    },
+    cheek: {
+        instructionTitle: 'Cheek Puff Assessment',
+        stepTexts: [
+            'After the "3, 2, 1" countdown,',
+            'Hold air in your mouth and <span class="highlight">puff out your cheeks</span>.',
+            'Then return to neutral. Measurement lasts 3 seconds.'
+        ],
+        evalTitle: 'Cheek Puff Assessment'
+    },
+    'blink-light': {
+        instructionTitle: 'Gentle Eye Closure Assessment',
+        stepTexts: [
+            'After the "3, 2, 1" countdown,',
+            'Close your eyes gently.',
+            'Open your eyes when finished.'
+        ],
+        evalTitle: 'Gentle Eye Closure Assessment'
+    },
+    'blink-heavy': {
+        instructionTitle: 'Strong Eye Closure Assessment',
+        stepTexts: [
+            'After the "3, 2, 1" countdown,',
+            'Close your eyes tightly.',
+            'Open your eyes when finished.'
+        ],
+        evalTitle: 'Strong Eye Closure Assessment'
+    },
+    wink: {
+        instructionTitle: 'One-Eye Closure / Wink Assessment',
+        stepTexts: [
+            'This test is performed one eye at a time.',
+            'Keep the opposite eye open and close only the specified eye.',
+            'Measure the right eye first, then the left eye.'
+        ],
+        evalTitle: 'One-Eye Closure / Wink Assessment',
+        startButtonText: 'Start measurement (right eye first)'
+    }
+};
+
+const I18N = {
+    ja: {
+        'menu.title': '柳原法 評価項目選択',
+        'document.title': '柳原法 Eval',
+        'menu.description': '評価したい項目を選択してください。',
+        'buttons.back': '← 戻る',
+        'buttons.cancel': '中断して戻る',
+        'buttons.switchCamera': '📷 切替',
+        'buttons.retry': '← 再撮影',
+        'buttons.next': '次の項目へ',
+        'buttons.home': '評価選択画面に戻る',
+        'buttons.pdf': 'PDFレポートをダウンロード',
+        'buttons.capture': '撮影・解析',
+        'buttons.startCamera': 'カメラを起動する',
+        'buttons.winkRight': '撮影開始（右目）',
+        'buttons.winkLeft': '撮影開始（左目）',
+        'result.title': '評価結果',
+        'result.totalAverage': '総合スコア (平均)',
+        'final.title': '通し評価の結果',
+        'final.totalScore': '合計スコア',
+        'labels.rightEye': '右目',
+        'labels.leftEye': '左目',
+        'table.item': '項目',
+        'table.measurement': '計測値',
+        'table.points': '点数',
+        'table.score': 'スコア',
+        'metrics.gap': '隙間 (Gap)',
+        'metrics.closure': '閉じ度',
+        'metrics.judgementScore': '判定スコア',
+        'status.alignFace': 'ガイド枠に顔を合わせてください',
+        'status.selectMode': 'モードを選択してください',
+        'status.recording': '録画・計測中...（3秒間）',
+        'status.winkRight': '右目をつぶってください（左目は開けたまま）',
+        'status.winkLeftNext': 'OK! 次は左目です。左目をつぶってください（右目は開けたまま）',
+        'alerts.cameraFailed': 'カメラの起動に失敗しました。カメラの権限を確認してください。',
+        'alerts.inDevelopment': '開発中: その他のモード',
+        'alerts.faceNotFound': '顔が見つかりません。枠内に顔を入れてください。',
+        'alerts.faceUnstable': '顔が安定して検出できませんでした。枠内で正面を向いてください。',
+        'alerts.eyeUnstable': '顔（目）が安定して検出できませんでした。枠内で正面を向いてください。',
+        'units.points': '点',
+        'progress.step': 'STEP'
+    },
+    en: {
+        'menu.title': 'Yanagihara Assessment',
+        'document.title': 'Yanagihara Eval',
+        'menu.description': 'Select the item you want to assess.',
+        'buttons.back': '← Back',
+        'buttons.cancel': 'Cancel',
+        'buttons.switchCamera': '📷 Switch',
+        'buttons.retry': '← Retake',
+        'buttons.next': 'Next item',
+        'buttons.home': 'Back to assessment menu',
+        'buttons.pdf': 'Download PDF report',
+        'buttons.capture': 'Capture / Analyze',
+        'buttons.startCamera': 'Start camera',
+        'buttons.winkRight': 'Start capture (right eye)',
+        'buttons.winkLeft': 'Start capture (left eye)',
+        'result.title': 'Assessment Result',
+        'result.totalAverage': 'Overall Score (Average)',
+        'final.title': 'Full Assessment Result',
+        'final.totalScore': 'Total Score',
+        'labels.rightEye': 'Right eye',
+        'labels.leftEye': 'Left eye',
+        'table.item': 'Item',
+        'table.measurement': 'Measurement',
+        'table.points': 'Points',
+        'table.score': 'Score',
+        'metrics.gap': 'Gap',
+        'metrics.closure': 'Closure ratio',
+        'metrics.judgementScore': 'Judgement score',
+        'status.alignFace': 'Align your face with the guide',
+        'status.selectMode': 'Select mode',
+        'status.recording': 'Recording / measuring... (3 seconds)',
+        'status.winkRight': 'Close your right eye (keep your left eye open)',
+        'status.winkLeftNext': 'OK! Next is the left eye. Close your left eye (keep your right eye open)',
+        'alerts.cameraFailed': 'Failed to start the camera. Please check camera permission.',
+        'alerts.inDevelopment': 'In development: other modes',
+        'alerts.faceNotFound': 'Face not found. Please place your face inside the guide.',
+        'alerts.faceUnstable': 'Face could not be detected steadily. Face forward inside the guide.',
+        'alerts.eyeUnstable': 'Face/eyes could not be detected steadily. Face forward inside the guide.',
+        'units.points': 'pts',
+        'progress.step': 'STEP'
+    }
+};
+
+const MODE_NAMES_EN = {
+    rest: 'Resting face',
+    wrinkle: 'Forehead wrinkle',
+    'blink-light': 'Gentle eye closure',
+    'blink-heavy': 'Strong eye closure',
+    wink: 'One-eye closure',
+    nose: 'Nose wing movement',
+    cheek: 'Cheek puff',
+    whistle: 'Whistle',
+    eee: 'Show teeth',
+    henoji: 'Downturned mouth',
+    all: 'All items'
+};
+
+const MODE_NAMES_JA = {
+    all: '全ての項目'
+};
+
+function t(key) {
+    return I18N[currentLang]?.[key] ?? I18N.ja[key] ?? key;
+}
+
+function getModeUi(mode) {
+    if (currentLang === 'en') {
+        return MODE_UI_EN[mode] ?? MODE_UI[mode] ?? MODE_UI.rest;
+    }
+    return MODE_UI[mode] ?? MODE_UI.rest;
+}
+
+function getModeName(mode) {
+    if (currentLang === 'en') return MODE_NAMES_EN[mode] ?? mode;
+    if (MODE_NAMES_JA[mode]) return MODE_NAMES_JA[mode];
+    const step = ALL_STEPS.find(item => item.id === mode);
+    return step?.name ?? mode;
+}
+
+function applyLanguage() {
+    document.documentElement.lang = currentLang;
+    document.title = t('document.title');
+    document.querySelectorAll('[data-i18n]').forEach(el => {
+        el.textContent = t(el.dataset.i18n);
+    });
+    document.querySelectorAll('[data-lang-option]').forEach(el => {
+        el.classList.toggle('active', el.dataset.langOption === currentLang);
+    });
+    document.querySelectorAll('.menu-item[data-mode]').forEach(btn => {
+        btn.textContent = getModeName(btn.dataset.mode);
+    });
+    if (finalView && !finalView.classList.contains('hidden')) {
+        showFinalResults();
+        return;
+    }
+    if (currentMode && !instructionView.classList.contains('hidden')) {
+        showInstruction(currentMode);
+    }
+    if (currentMode && !evalView.classList.contains('hidden')) {
+        currentTitle.innerText = getModeUi(currentMode).evalTitle;
+        if (!isMeasuring) {
+            if (currentMode === 'wink') {
+                btnAction.innerText = winkStep === 1 ? t('buttons.winkRight') : t('buttons.winkLeft');
+                status.innerText = winkStep === 1 ? t('status.winkRight') : t('status.winkLeftNext');
+            } else {
+                btnAction.innerText = t('buttons.capture');
+                status.innerText = t('status.alignFace');
+            }
+        }
+    }
+    setInstructionButtonLabel(currentMode ?? 'rest');
+    setResultViewMode(currentMode === 'wink' && !winkResultBox?.classList.contains('hidden') ? 'wink' : 'single');
+    updateAllProgress();
+}
+
+if (languageToggle) {
+    languageToggle.addEventListener('click', () => {
+        currentLang = currentLang === 'ja' ? 'en' : 'ja';
+        localStorage.setItem('uiLang', currentLang);
+        applyLanguage();
+    });
+}
+
 // === 1. 初期化 ===
 async function init() {
     status.innerText = "Loading AI Model...";
+    applyLanguage();
     
     // MediaPipeロード
     const vision = await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision/wasm");
@@ -462,7 +724,7 @@ async function startCamera() {
 
     } catch (err) {
         console.error("Camera Error:", err);
-        alert("カメラの起動に失敗しました。カメラの権限を確認してください。");
+        alert(t('alerts.cameraFailed'));
     }
 }
 
@@ -502,7 +764,7 @@ function setupMenu() {
             } else if (mode === 'all') {
                 startAllMode();
             } else {
-                alert("開発中: その他のモード");
+                alert(t('alerts.inDevelopment'));
             }
         };
     });
@@ -512,7 +774,7 @@ function setupMenu() {
 function showInstruction(mode) {
     currentMode = mode;
 
-    const ui = MODE_UI[mode] ?? MODE_UI.rest;
+    const ui = getModeUi(mode);
     if (instructionTitle) instructionTitle.innerText = ui.instructionTitle;
     const stepCards = instructionView.querySelectorAll('.step-card p');
     ui.stepTexts?.forEach((text, idx) => {
@@ -546,7 +808,7 @@ btnStartCamera.onclick = () => {
     evalView.classList.remove('hidden');
     
     // 設定反映
-    const ui = MODE_UI[currentMode] ?? MODE_UI.rest;
+    const ui = getModeUi(currentMode);
     currentTitle.innerText = ui.evalTitle;
     currentEvaluator = evaluators[currentMode];
 
@@ -569,11 +831,11 @@ btnStartCamera.onclick = () => {
     // カメラは init() で既に動いているので、ここではステータス更新のみ
     btnAction.disabled = false;
     if (currentMode === 'wink') {
-        btnAction.innerText = '撮影開始（右目）';
-        status.innerText = '右目をつぶってください（左目は開けたまま）';
+        btnAction.innerText = t('buttons.winkRight');
+        status.innerText = t('status.winkRight');
     } else {
-        btnAction.innerText = '撮影・解析';
-        status.innerText = 'ガイド枠に顔を合わせてください';
+        btnAction.innerText = t('buttons.capture');
+        status.innerText = t('status.alignFace');
     }
 };
 
@@ -584,7 +846,7 @@ btnBack.onclick = () => {
     
     // 状態リセット
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    status.innerText = "Select mode";
+    status.innerText = t('status.selectMode');
     currentMode = null;
     currentEvaluator = null;
     setGuideOverlayMode(null);
@@ -1061,7 +1323,7 @@ async function performEeeCapture() {
     // UIロック
     btnBack.disabled = true;
     btnSwitchCamera.disabled = true;
-    status.innerText = '録画・計測中...（3秒間）';
+    status.innerText = t('status.recording');
 
     const w = canvas.width;
     const h = canvas.height;
@@ -1114,7 +1376,7 @@ async function performEeeCapture() {
             await new Promise((resolve) => window.requestAnimationFrame((t) => loop(t, resolve)));
 
         if (!rest || !max) {
-            alert('顔が見つかりません。枠内に顔を入れてください。');
+            alert(t('alerts.faceNotFound'));
             return;
         }
 
@@ -1129,7 +1391,7 @@ async function performEeeCapture() {
         btnAction.disabled = false;
         // eval画面に戻った時に残像が出ないようクリア
         ctx.clearRect(0, 0, canvas.width, canvas.height);
-        status.innerText = 'ガイド枠に顔を合わせてください';
+        status.innerText = t('status.alignFace');
     }
 }
 
@@ -1140,7 +1402,7 @@ async function performWrinkleCapture() {
     // UIロック
     btnBack.disabled = true;
     btnSwitchCamera.disabled = true;
-    status.innerText = '録画・計測中...（3秒間）';
+    status.innerText = t('status.recording');
 
     const w = canvas.width;
     const h = canvas.height;
@@ -1187,7 +1449,7 @@ async function performWrinkleCapture() {
             await new Promise((resolve) => window.requestAnimationFrame((t) => loop(t, resolve)));
 
         if (!rest || !max) {
-            alert('顔が見つかりません。枠内に顔を入れてください。');
+            alert(t('alerts.faceNotFound'));
             return;
         }
 
@@ -1200,7 +1462,7 @@ async function performWrinkleCapture() {
         btnSwitchCamera.disabled = false;
         btnAction.disabled = false;
         ctx.clearRect(0, 0, canvas.width, canvas.height);
-        status.innerText = 'ガイド枠に顔を合わせてください';
+        status.innerText = t('status.alignFace');
     }
 }
 
@@ -1211,7 +1473,7 @@ async function performNoseCapture() {
     // UIロック
     btnBack.disabled = true;
     btnSwitchCamera.disabled = true;
-    status.innerText = '録画・計測中...（3秒間）';
+    status.innerText = t('status.recording');
 
     const w = canvas.width;
     const h = canvas.height;
@@ -1261,7 +1523,7 @@ async function performNoseCapture() {
             await new Promise((resolve) => window.requestAnimationFrame((t) => loop(t, resolve)));
 
         if (!rest || !max) {
-            alert('顔が見つかりません。枠内に顔を入れてください。');
+            alert(t('alerts.faceNotFound'));
             return;
         }
 
@@ -1274,7 +1536,7 @@ async function performNoseCapture() {
         btnSwitchCamera.disabled = false;
         btnAction.disabled = false;
         ctx.clearRect(0, 0, canvas.width, canvas.height);
-        status.innerText = 'ガイド枠に顔を合わせてください';
+        status.innerText = t('status.alignFace');
     }
 }
 
@@ -1285,7 +1547,7 @@ async function performHenojiCapture() {
     // UIロック
     btnBack.disabled = true;
     btnSwitchCamera.disabled = true;
-    status.innerText = '録画・計測中...（3秒間）';
+    status.innerText = t('status.recording');
 
     const w = canvas.width;
     const h = canvas.height;
@@ -1332,7 +1594,7 @@ async function performHenojiCapture() {
             await new Promise((resolve) => window.requestAnimationFrame((t) => loop(t, resolve)));
 
         if (!rest || !max) {
-            alert('顔が見つかりません。枠内に顔を入れてください。');
+            alert(t('alerts.faceNotFound'));
             return;
         }
 
@@ -1345,7 +1607,7 @@ async function performHenojiCapture() {
         btnSwitchCamera.disabled = false;
         btnAction.disabled = false;
         ctx.clearRect(0, 0, canvas.width, canvas.height);
-        status.innerText = 'ガイド枠に顔を合わせてください';
+        status.innerText = t('status.alignFace');
     }
 }
 
@@ -1356,7 +1618,7 @@ async function performWhistleCapture() {
     // UIロック
     btnBack.disabled = true;
     btnSwitchCamera.disabled = true;
-    status.innerText = '録画・計測中...（3秒間）';
+    status.innerText = t('status.recording');
 
     const w = canvas.width;
     const h = canvas.height;
@@ -1406,7 +1668,7 @@ async function performWhistleCapture() {
             await new Promise((resolve) => window.requestAnimationFrame((t) => loop(t, resolve)));
 
         if (!rest || !act) {
-            alert('顔が見つかりません。枠内に顔を入れてください。');
+            alert(t('alerts.faceNotFound'));
             return;
         }
 
@@ -1419,7 +1681,7 @@ async function performWhistleCapture() {
         btnSwitchCamera.disabled = false;
         btnAction.disabled = false;
         ctx.clearRect(0, 0, canvas.width, canvas.height);
-        status.innerText = 'ガイド枠に顔を合わせてください';
+        status.innerText = t('status.alignFace');
     }
 }
 
@@ -1430,7 +1692,7 @@ async function performCheekCapture() {
     // UIロック
     btnBack.disabled = true;
     btnSwitchCamera.disabled = true;
-    status.innerText = '録画・計測中...（3秒間）';
+    status.innerText = t('status.recording');
 
     const w = canvas.width;
     const h = canvas.height;
@@ -1530,7 +1792,7 @@ async function performCheekCapture() {
             await new Promise((resolve) => window.requestAnimationFrame((t) => loop(t, resolve)));
 
         if (!rest || !max) {
-            alert('顔が安定して検出できませんでした。枠内で正面を向いてください。');
+            alert(t('alerts.faceUnstable'));
             return;
         }
 
@@ -1543,7 +1805,7 @@ async function performCheekCapture() {
         btnSwitchCamera.disabled = false;
         btnAction.disabled = false;
         ctx.clearRect(0, 0, canvas.width, canvas.height);
-        status.innerText = 'ガイド枠に顔を合わせてください';
+        status.innerText = t('status.alignFace');
         cheekCandidatePreview = null;
     }
 }
@@ -1868,7 +2130,7 @@ async function performLightCloseCapture() {
     // UIロック
     btnBack.disabled = true;
     btnSwitchCamera.disabled = true;
-    status.innerText = '録画・計測中...（3秒間）';
+    status.innerText = t('status.recording');
 
     const w = canvas.width;
     const h = canvas.height;
@@ -1949,7 +2211,7 @@ async function performLightCloseCapture() {
             await new Promise((resolve) => window.requestAnimationFrame((t) => loop(t, resolve)));
 
         if (!open || !closed) {
-            alert('顔（目）が安定して検出できませんでした。枠内で正面を向いてください。');
+            alert(t('alerts.eyeUnstable'));
             return;
         }
 
@@ -1963,7 +2225,7 @@ async function performLightCloseCapture() {
         btnSwitchCamera.disabled = false;
         btnAction.disabled = false;
         ctx.clearRect(0, 0, canvas.width, canvas.height);
-        status.innerText = 'ガイド枠に顔を合わせてください';
+        status.innerText = t('status.alignFace');
     }
 }
 
@@ -2090,7 +2352,7 @@ async function performWinkCapture() {
     // UIロック
     btnBack.disabled = true;
     btnSwitchCamera.disabled = true;
-    status.innerText = '録画・計測中...（3秒間）';
+    status.innerText = t('status.recording');
 
     const targetSide = (winkStep === 1) ? 'right' : 'left';
     const w = canvas.width;
@@ -2152,7 +2414,7 @@ async function performWinkCapture() {
             await new Promise((resolve) => window.requestAnimationFrame((t) => loop(t, resolve)));
 
         if (!open || !closed) {
-            alert('顔（目）が安定して検出できませんでした。枠内で正面を向いてください。');
+            alert(t('alerts.eyeUnstable'));
             return;
         }
 
@@ -2166,8 +2428,8 @@ async function performWinkCapture() {
 
             // 次のステップ案内
             btnAction.disabled = false;
-            btnAction.innerText = '撮影開始（左目）';
-            status.innerText = 'OK! 次は左目です。左目をつぶってください（右目は開けたまま）';
+            btnAction.innerText = t('buttons.winkLeft');
+            status.innerText = t('status.winkLeftNext');
         } else {
             winkLeft = metrics;
             winkLeftImgUrl = imgUrl;
@@ -2235,9 +2497,9 @@ async function renderWinkFinalResult() {
 
     resultDetails.innerHTML = '';
     const rows = [
-        { name: '隙間 (Gap)', r: `${winkRight.gapMm.toFixed(1)} mm`, l: `${winkLeft.gapMm.toFixed(1)} mm` },
-        { name: '閉じ度', r: `${winkRight.ratio.toFixed(0)} %`, l: `${winkLeft.ratio.toFixed(0)} %` },
-        { name: '判定スコア', r: `${winkRight.score} 点`, l: `${winkLeft.score} 点` }
+        { name: t('metrics.gap'), r: `${winkRight.gapMm.toFixed(1)} mm`, l: `${winkLeft.gapMm.toFixed(1)} mm` },
+        { name: t('metrics.closure'), r: `${winkRight.ratio.toFixed(0)} %`, l: `${winkLeft.ratio.toFixed(0)} %` },
+        { name: t('metrics.judgementScore'), r: `${winkRight.score} ${t('units.points')}`, l: `${winkLeft.score} ${t('units.points')}` }
     ];
     rows.forEach(item => {
         const tr = document.createElement('tr');
@@ -2354,7 +2616,7 @@ function performCapture() {
         updateAllProgress();
 
     } else {
-        alert("顔が見つかりません。枠内に顔を入れてください。");
+        alert(t('alerts.faceNotFound'));
     }
     btnAction.disabled = false;
 }
@@ -2382,8 +2644,8 @@ btnRetry.onclick = () => {
     if (currentMode === 'wink') {
         resetWinkState();
         btnAction.disabled = false;
-        btnAction.innerText = '撮影開始（右目）';
-        status.innerText = '右目をつぶってください（左目は開けたまま）';
+        btnAction.innerText = t('buttons.winkRight');
+        status.innerText = t('status.winkRight');
     }
 };
 
@@ -2421,7 +2683,7 @@ btnHome.onclick = () => {
     // リセット
     currentMode = null;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    status.innerText = "Select mode";
+    status.innerText = t('status.selectMode');
     setGuideOverlayMode(null);
     resetWinkState();
     setResultViewMode('single');
@@ -2452,3 +2714,4 @@ if (btnPdf) {
 
 // アプリ起動
 init();
+

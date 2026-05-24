@@ -1,8 +1,9 @@
 /* 全体の設定 */
 body {
     margin: 0;
-    background-color: #1a1a1a; /* ダークモード背景 */
-    color: white;
+    padding-top: 48px;
+    background-color: white; /* 白背景 */
+    color: black;
     font-family: sans-serif;
     display: flex;
     flex-direction: column;
@@ -10,9 +11,49 @@ body {
     min-height: 100vh;
 }
 
+.lang-toggle {
+    position: fixed;
+    top: 10px;
+    right: 10px;
+    z-index: 100;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 12px;
+    border-radius: 999px;
+    background: #222;
+    color: #cfcfcf;
+    border: 1px solid #555;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.25);
+    font-size: 0.85rem;
+    line-height: 1;
+}
+
+.lang-toggle [data-lang-option] {
+    opacity: 0.55;
+}
+
+.lang-toggle [data-lang-option].active {
+    color: white;
+    opacity: 1;
+}
+
+.lang-separator {
+    opacity: 0.45;
+}
+
 h1 {
     font-size: 1.2rem;
     margin: 15px 0;
+}
+
+#menu-view h1 {
+    margin-top: 8px;
+    margin-bottom: 8px;
+    color: #111;
+    font-size: 1.45rem;
+    font-weight: 800;
+    text-align: center;
 }
 
 .container {
@@ -143,9 +184,12 @@ button:disabled {
 /* === メニュー画面のデザイン === */
 
 .description {
-    color: #ccc;
-    margin-bottom: 20px;
-    font-size: 0.9rem;
+    color: #333;
+    margin-top: 0;
+    margin-bottom: 22px;
+    font-size: 1rem;
+    font-weight: 600;
+    text-align: center;
 }
 
 .menu-grid {

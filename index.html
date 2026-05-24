@@ -8,9 +8,15 @@
 </head>
 <body>
 
+    <button id="language-toggle" class="lang-toggle" type="button" aria-label="Language">
+        <span data-lang-option="ja">日本語</span>
+        <span class="lang-separator">/</span>
+        <span data-lang-option="en">English</span>
+    </button>
+
     <div id="menu-view" class="container">
-        <h1>柳原法 評価項目選択</h1>
-        <p class="description">評価したい項目を選択してください。</p>
+        <h1 data-i18n="menu.title">柳原法 評価項目選択</h1>
+        <p class="description" data-i18n="menu.description">評価したい項目を選択してください。</p>
         
         <div class="menu-grid">
             <button class="menu-item" data-mode="rest">安静時</button>
@@ -29,7 +35,7 @@
 
     <div id="instruction-view" class="container hidden">
         <div class="header-row">
-            <button id="btn-inst-back" class="small-btn">← 戻る</button>
+            <button id="btn-inst-back" class="small-btn" data-i18n="buttons.back">← 戻る</button>
             <h1 id="instruction-title">安静時評価の手順</h1>
             <div class="all-progress hidden"></div>
         </div>
@@ -54,9 +60,9 @@
 
     <div id="eval-view" class="container hidden">
         <div class="header-row">
-            <button id="btn-back" class="small-btn">中断して戻る</button>
+            <button id="btn-back" class="small-btn" data-i18n="buttons.cancel">中断して戻る</button>
             <h1 id="current-title">安静時評価</h1>
-            <button id="btn-switch-camera" class="small-btn" style="margin-left:auto;">📷 切替</button>
+            <button id="btn-switch-camera" class="small-btn" style="margin-left:auto;" data-i18n="buttons.switchCamera">📷 切替</button>
             <div class="all-progress hidden"></div>
         </div>
         
@@ -77,8 +83,8 @@
 
     <div id="result-view" class="container hidden">
         <div class="header-row">
-            <button id="btn-retry" class="small-btn">← 再撮影</button>
-            <h1>評価結果</h1>
+            <button id="btn-retry" class="small-btn" data-i18n="buttons.retry">← 再撮影</button>
+            <h1 data-i18n="result.title">評価結果</h1>
             <div class="all-progress hidden"></div>
         </div>
 
@@ -87,26 +93,26 @@
 
             <div id="wink-result-box" class="wink-result-box hidden">
                 <div class="wink-result-col">
-                    <div class="wink-result-label">右目</div>
+                    <div class="wink-result-label" data-i18n="labels.rightEye">右目</div>
                     <img id="result-img-right" src="" alt="Right Wink">
                 </div>
                 <div class="wink-result-col">
-                    <div class="wink-result-label">左目</div>
+                    <div class="wink-result-label" data-i18n="labels.leftEye">左目</div>
                     <img id="result-img-left" src="" alt="Left Wink">
                 </div>
             </div>
         </div>
 
         <div class="score-panel">
-            <div>総合スコア (平均)</div>
+            <div data-i18n="result.totalAverage">総合スコア (平均)</div>
             <div class="total-score" id="result-score">0</div>
             
             <table class="score-table">
                 <thead>
                     <tr>
-                        <th>項目</th>
-                        <th>計測値</th>
-                        <th>点数</th>
+                        <th data-i18n="table.item">項目</th>
+                        <th data-i18n="table.measurement">計測値</th>
+                        <th data-i18n="table.points">点数</th>
                     </tr>
                 </thead>
                 <tbody id="result-details">
@@ -114,25 +120,25 @@
             </table>
         </div>
 
-        <button id="btn-next" class="action-btn btn-next hidden">次の項目へ</button>
-        <button id="btn-home" class="action-btn btn-home">評価選択画面に戻る</button>
+        <button id="btn-next" class="action-btn btn-next hidden" data-i18n="buttons.next">次の項目へ</button>
+        <button id="btn-home" class="action-btn btn-home" data-i18n="buttons.home">評価選択画面に戻る</button>
     </div>
 
     <div id="final-view" class="container hidden">
         <div class="header-row">
-            <h1>通し評価の結果</h1>
+            <h1 data-i18n="final.title">通し評価の結果</h1>
             <div class="all-progress hidden"></div>
         </div>
 
         <div class="score-panel">
-            <div>合計スコア</div>
+            <div data-i18n="final.totalScore">合計スコア</div>
             <div class="total-score" id="final-total">0 / 40</div>
 
             <table class="score-table">
                 <thead>
                     <tr>
-                        <th>項目</th>
-                        <th>スコア</th>
+                        <th data-i18n="table.item">項目</th>
+                        <th data-i18n="table.score">スコア</th>
                     </tr>
                 </thead>
                 <tbody id="final-details">
@@ -140,8 +146,8 @@
             </table>
         </div>
 
-        <button id="btn-pdf" class="action-btn btn-next hidden">PDFレポートをダウンロード</button>
-        <button id="btn-final-home" class="action-btn btn-home">評価選択画面に戻る</button>
+        <button id="btn-pdf" class="action-btn btn-next hidden" data-i18n="buttons.pdf">PDFレポートをダウンロード</button>
+        <button id="btn-final-home" class="action-btn btn-home" data-i18n="buttons.home">評価選択画面に戻る</button>
     </div>
 
     <div id="pdf-root" class="pdf-root"></div>
