@@ -256,7 +256,8 @@ button:disabled {
     padding: 15px;
     border-radius: 8px;
     margin-bottom: 15px;
-    border-left: 4px solid #007bff; /* 左に青い線でアクセント */
+    border-left: 4px solid #007bff; /* 左に青でアクセント */
+    color: #f3f4f6; /* 暗い背景上の本文を読みやすく */
 }
 
 .step-card h3 {
@@ -272,7 +273,7 @@ button:disabled {
 }
 
 .highlight {
-    color: #00ff00; /* 緑色で強調 */
+    color: #16a34a; /* 読みやすい緑へ調整 */
     font-weight: bold;
 }
 
@@ -358,6 +359,7 @@ button:disabled {
     width: 100%;
     text-align: center;
     margin-bottom: 20px;
+    color: #f3f4f6; /* 暗背景での読みやすさ向上 */
 }
 
 .total-score {
@@ -379,7 +381,7 @@ button:disabled {
     border-bottom: 1px solid #555;
     text-align: left;
 }
-.score-table th { color: #aaa; font-weight: normal; }
+.score-table th { color: #cfcfcf; font-weight: normal; }
 .score-table td:last-child { text-align: right; font-weight: bold; }
 
 /* 評価方法選択に戻るボタン */

@@ -31,6 +31,7 @@ const btnStartCamera = document.getElementById('btn-start-camera');
 const btnAction = document.getElementById('btn-action');
 const btnBack = document.getElementById('btn-back');
 const btnRetry = document.getElementById('btn-retry');
+const btnCancelResult = document.getElementById('btn-cancel-result');
 const btnHome = document.getElementById('btn-home');
 const btnNext = document.getElementById('btn-next');
 const instructionTitle = document.getElementById('instruction-title');
@@ -247,14 +248,19 @@ function updateAllProgress() {
     });
 }
 
+
 function updateResultButtons() {
     if (!btnNext || !btnHome) return;
     if (isAllModeActive()) {
         btnNext.classList.remove('hidden');
         btnHome.classList.add('hidden');
+        // 全項目選択時のみ中断ボタンを表示
+        if (btnCancelResult) btnCancelResult.classList.remove('hidden');
     } else {
         btnNext.classList.add('hidden');
         btnHome.classList.remove('hidden');
+        // 単一項目は中断ボタンを非表示
+        if (btnCancelResult) btnCancelResult.classList.add('hidden');
     }
 }
 
@@ -786,6 +792,11 @@ function showInstruction(mode) {
     menuView.classList.add('hidden');
     instructionView.classList.remove('hidden');
     updateAllProgress();
+    
+    // 単一項目選択時は結果画面の中断ボタンを非表示にする
+    if (!isAllModeActive() && btnCancelResult) {
+        btnCancelResult.classList.add('hidden');
+    }
 }
 
 // 説明画面：「戻る」
@@ -857,6 +868,31 @@ btnBack.onclick = () => {
         updateAllProgress();
     }
 };
+
+// 結果画面上部の中断ボタン（トップ位置）
+if (btnCancelResult) {
+    btnCancelResult.addEventListener('click', () => {
+        if (isMeasuring) return; // 録画中は無視
+
+        if (isAllModeActive()) {
+            sequenceManager.cancel();
+        }
+
+        // 結果画面からホームへ
+        resultView.classList.add('hidden');
+        menuView.classList.remove('hidden');
+
+        // 状態リセット
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        status.innerText = t('status.selectMode');
+        currentMode = null;
+        currentEvaluator = null;
+        setGuideOverlayMode(null);
+        resetWinkState();
+        setResultViewMode('single');
+        updateAllProgress();
+    });
+}
 
 // === 4. ループ処理 (推論のみ、描画なし) ===
 async function predictWebcam() {
