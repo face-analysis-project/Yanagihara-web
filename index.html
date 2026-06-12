@@ -83,7 +83,7 @@
 
     <div id="result-view" class="container hidden">
         <div class="header-row">
-            <button id="btn-retry" class="small-btn" data-i18n="buttons.retry">← 再撮影</button>
+            <button id="btn-cancel-result" class="small-btn hidden" data-i18n="buttons.cancel">中断して戻る</button>
             <h1 data-i18n="result.title">評価結果</h1>
             <div class="all-progress hidden"></div>
         </div>
@@ -101,6 +101,10 @@
                     <img id="result-img-left" src="" alt="Left Wink">
                 </div>
             </div>
+        </div>
+
+        <div class="result-action-row">
+            <button id="btn-retry" class="small-btn" data-i18n="buttons.retry">← 再撮影</button>
         </div>
 
         <div class="score-panel">
