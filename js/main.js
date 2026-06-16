@@ -74,6 +74,7 @@ let isFrontCamera = true; // デフォルトはインカメラ
 let currentStream = null; // ストリーム保持用
 let isMeasuring = false;
 let currentLang = localStorage.getItem('uiLang') === 'en' ? 'en' : 'ja';
+let lastResultDetails = [];
 
 // 頬候補点（試行用）: { left: number[], right: number[] }
 let cheekCandidatePreview = null;
@@ -627,6 +628,92 @@ function getModeName(mode) {
     return step?.name ?? mode;
 }
 
+const RESULT_DETAIL_LABELS_EN = {
+    rest: [
+        'Eye height difference',
+        'Mouth corner height difference',
+        'Philtrum tilt'
+    ],
+    eee: [
+        'Left movement',
+        'Right movement',
+        'Symmetry'
+    ],
+    'blink-light': [
+        'Right upper eyelid movement',
+        'Right lower eyelid movement',
+        'Right closure ratio',
+        'Left upper eyelid movement',
+        'Left lower eyelid movement',
+        'Left closure ratio'
+    ],
+    'blink-heavy': [
+        'Right upper eyelid movement',
+        'Right lower eyelid movement',
+        'Right closure ratio',
+        'Left upper eyelid movement',
+        'Left lower eyelid movement',
+        'Left closure ratio'
+    ],
+    whistle: [
+        'Resting mouth width',
+        'Puckered mouth width',
+        'Mouth width ratio (active/rest)',
+        'Mouth width ratio (puckered/resting)',
+        'Left change',
+        'Right change'
+    ],
+    cheek: [
+        'Right cheek puff',
+        'Left cheek puff',
+        'Left/right ratio'
+    ],
+    wrinkle: [
+        'Right eyebrow movement',
+        'Left eyebrow movement',
+        'Symmetry'
+    ],
+    nose: [
+        'Left nostril movement',
+        'Right nostril movement'
+    ],
+    henoji: [
+        'Left mouth corner',
+        'Right mouth corner'
+    ]
+};
+
+function localizeResultDetail(item, index) {
+    if (currentLang !== 'en') return item;
+
+    const labels = RESULT_DETAIL_LABELS_EN[currentMode] ?? [];
+    const name = labels[index] ?? (currentMode === 'cheek' ? 'Candidate comparison' : item.name);
+    const value = String(item.value ?? '')
+        .replace(/隙間/g, 'gap')
+        .replace(/両側/g, 'both sides');
+
+    return { ...item, name, value };
+}
+
+function renderResultDetails(details = lastResultDetails) {
+    if (!resultDetails) return;
+    lastResultDetails = details ?? [];
+    resultDetails.innerHTML = '';
+
+    lastResultDetails.forEach((item, index) => {
+        const localized = localizeResultDetail(item, index);
+        const row = document.createElement('tr');
+        const scoreCell = (localized.score === undefined || localized.score === null) ? '' : localized.score;
+
+        [localized.name, localized.value, scoreCell].forEach(text => {
+            const cell = document.createElement('td');
+            cell.textContent = text;
+            row.appendChild(cell);
+        });
+        resultDetails.appendChild(row);
+    });
+}
+
 function applyLanguage() {
     document.documentElement.lang = currentLang;
     document.title = t('document.title');
@@ -660,6 +747,13 @@ function applyLanguage() {
     }
     setInstructionButtonLabel(currentMode ?? 'rest');
     setResultViewMode(currentMode === 'wink' && !winkResultBox?.classList.contains('hidden') ? 'wink' : 'single');
+    if (resultView && !resultView.classList.contains('hidden')) {
+        if (currentMode === 'wink' && !winkResultBox?.classList.contains('hidden')) {
+            renderWinkFinalResult();
+        } else {
+            renderResultDetails();
+        }
+    }
     updateAllProgress();
 }
 
@@ -1891,13 +1985,7 @@ async function renderCheekResult(frameBitmap, restLandmarks, maxLandmarks, candi
     const avgScore = Math.round(resultData.total / resultData.count);
     resultScore.innerText = avgScore;
 
-    resultDetails.innerHTML = '';
-    resultData.details.forEach(item => {
-        const row = document.createElement('tr');
-        const scoreCell = (item.score === undefined || item.score === null) ? '' : item.score;
-        row.innerHTML = `<td>${item.name}</td><td>${item.value}</td><td>${scoreCell}</td>`;
-        resultDetails.appendChild(row);
-    });
+    renderResultDetails(resultData.details);
 
     evalView.classList.add('hidden');
     resultView.classList.remove('hidden');
@@ -1946,13 +2034,7 @@ async function renderWhistleResult(frameBitmap, restLandmarks, actLandmarks) {
     const avgScore = Math.round(resultData.total / resultData.count);
     resultScore.innerText = avgScore;
 
-    resultDetails.innerHTML = '';
-    resultData.details.forEach(item => {
-        const row = document.createElement('tr');
-        const scoreCell = (item.score === undefined || item.score === null) ? '' : item.score;
-        row.innerHTML = `<td>${item.name}</td><td>${item.value}</td><td>${scoreCell}</td>`;
-        resultDetails.appendChild(row);
-    });
+    renderResultDetails(resultData.details);
 
     evalView.classList.add('hidden');
     resultView.classList.remove('hidden');
@@ -2001,13 +2083,7 @@ async function renderWrinkleResult(frameBitmap, restLandmarks, maxLandmarks) {
     const avgScore = Math.round(resultData.total / resultData.count);
     resultScore.innerText = avgScore;
 
-    resultDetails.innerHTML = '';
-    resultData.details.forEach(item => {
-        const row = document.createElement('tr');
-        const scoreCell = (item.score === undefined || item.score === null) ? '' : item.score;
-        row.innerHTML = `<td>${item.name}</td><td>${item.value}</td><td>${scoreCell}</td>`;
-        resultDetails.appendChild(row);
-    });
+    renderResultDetails(resultData.details);
 
     evalView.classList.add('hidden');
     resultView.classList.remove('hidden');
@@ -2056,13 +2132,7 @@ async function renderNoseResult(frameBitmap, restLandmarks, maxLandmarks) {
     const avgScore = Math.round(resultData.total / resultData.count);
     resultScore.innerText = avgScore;
 
-    resultDetails.innerHTML = '';
-    resultData.details.forEach(item => {
-        const row = document.createElement('tr');
-        const scoreCell = (item.score === undefined || item.score === null) ? '' : item.score;
-        row.innerHTML = `<td>${item.name}</td><td>${item.value}</td><td>${scoreCell}</td>`;
-        resultDetails.appendChild(row);
-    });
+    renderResultDetails(resultData.details);
 
     evalView.classList.add('hidden');
     resultView.classList.remove('hidden');
@@ -2111,13 +2181,7 @@ async function renderHenojiResult(frameBitmap, restLandmarks, maxLandmarks) {
     const avgScore = Math.round(resultData.total / resultData.count);
     resultScore.innerText = avgScore;
 
-    resultDetails.innerHTML = '';
-    resultData.details.forEach(item => {
-        const row = document.createElement('tr');
-        const scoreCell = (item.score === undefined || item.score === null) ? '' : item.score;
-        row.innerHTML = `<td>${item.name}</td><td>${item.value}</td><td>${scoreCell}</td>`;
-        resultDetails.appendChild(row);
-    });
+    renderResultDetails(resultData.details);
 
     evalView.classList.add('hidden');
     resultView.classList.remove('hidden');
@@ -2309,13 +2373,7 @@ async function renderLightCloseResult(frameBitmap, openLandmarks, closedLandmark
     const avgScore = Math.round(resultData.total / resultData.count);
     resultScore.innerText = avgScore;
 
-    resultDetails.innerHTML = '';
-    resultData.details.forEach(item => {
-        const row = document.createElement('tr');
-        const scoreCell = (item.score === undefined || item.score === null) ? '' : item.score;
-        row.innerHTML = `<td>${item.name}</td><td>${item.value}</td><td>${scoreCell}</td>`;
-        resultDetails.appendChild(row);
-    });
+    renderResultDetails(resultData.details);
 
     evalView.classList.add('hidden');
     resultView.classList.remove('hidden');
@@ -2367,13 +2425,7 @@ async function renderEeeResult(frameBitmap, restLandmarks, maxLandmarks) {
     const avgScore = Math.round(resultData.total / resultData.count);
     resultScore.innerText = avgScore;
 
-    resultDetails.innerHTML = '';
-    resultData.details.forEach(item => {
-        const row = document.createElement('tr');
-        const scoreCell = (item.score === undefined || item.score === null) ? '' : item.score;
-        row.innerHTML = `<td>${item.name}</td><td>${item.value}</td><td>${scoreCell}</td>`;
-        resultDetails.appendChild(row);
-    });
+    renderResultDetails(resultData.details);
 
     evalView.classList.add('hidden');
     resultView.classList.remove('hidden');
@@ -2639,12 +2691,7 @@ function performCapture() {
         const avgScore = Math.round(resultData.total / resultData.count);
         resultScore.innerText = avgScore;
 
-        resultDetails.innerHTML = "";
-        resultData.details.forEach(item => {
-            const row = document.createElement('tr');
-            row.innerHTML = `<td>${item.name}</td><td>${item.value}</td><td>${item.score}</td>`;
-            resultDetails.appendChild(row);
-        });
+        renderResultDetails(resultData.details);
 
         evalView.classList.add('hidden');
         resultView.classList.remove('hidden');
