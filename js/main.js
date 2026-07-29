@@ -340,9 +340,33 @@ function collectResultImages() {
     return resultImg?.src ? [resultImg.src] : [];
 }
 
+// 柳原法の項目スコアは 0 / 2 / 4 点しか取らない。
+// 平均を四捨五入すると 1 点・3 点という存在しない値が出るため、最も近い 0/2/4 に丸める。
+// 同着（3.0 など）のときは低い方に倒す。
+function roundToYanagiharaScore(value) {
+    if (!Number.isFinite(value)) return 0;
+    return [0, 2, 4].reduce((best, x) =>
+        Math.abs(x - value) < Math.abs(best - value) ? x : best, 0);
+}
+
+/**
+ * 項目スコアを決める。
+ * 1項目に複数の採点指標がある場合は「最も悪い指標」を項目スコアとする
+ * （臨床的に保守的で、柳原法の 0/2/4 から外れない）。
+ * 指標の対応が取れないときだけ、平均を 0/2/4 に丸めて代用する。
+ */
+function computeItemScore(resultData, metrics) {
+    const scored = (metrics ?? []).filter(m => m.scored && Number.isFinite(m.score));
+    if (scored.length > 0 && scored.length === resultData.count) {
+        return Math.min(...scored.map(m => m.score));
+    }
+    return roundToYanagiharaScore(resultData.total / resultData.count);
+}
+
 // 結果データを画面に反映し、研究用ログに記録する（各 render*Result() 共通の締め処理）
 function publishResult(resultData, mmPerPx) {
-    const avgScore = Math.round(resultData.total / resultData.count);
+    const metrics = buildMetrics(currentMode, resultData.extras);
+    const avgScore = computeItemScore(resultData, metrics);
     resultScore.innerText = avgScore;
 
     resultDetails.innerHTML = '';
@@ -357,7 +381,7 @@ function publishResult(resultData, mmPerPx) {
         itemScore: avgScore,
         scoreSum: resultData.total,
         scoreCount: resultData.count,
-        metrics: buildMetrics(currentMode, resultData.extras),
+        metrics,
         mmPerPx
     });
 
@@ -637,7 +661,7 @@ const I18N = {
         'buttons.winkRight': '撮影開始（右目）',
         'buttons.winkLeft': '撮影開始（左目）',
         'result.title': '評価結果',
-        'result.totalAverage': '総合スコア (平均)',
+        'result.totalAverage': '項目スコア (0/2/4)',
         'final.title': '通し評価の結果',
         'final.totalScore': '合計スコア',
         'labels.rightEye': '右目',
@@ -730,7 +754,7 @@ const I18N = {
         'buttons.winkRight': 'Start capture (right eye)',
         'buttons.winkLeft': 'Start capture (left eye)',
         'result.title': 'Assessment Result',
-        'result.totalAverage': 'Overall Score (Average)',
+        'result.totalAverage': 'Item score (0/2/4)',
         'final.title': 'Full Assessment Result',
         'final.totalScore': 'Total Score',
         'labels.rightEye': 'Right eye',
@@ -2962,7 +2986,8 @@ async function renderWinkFinalResult() {
     if (resultImgRight) resultImgRight.src = winkRightImgUrl;
     if (resultImgLeft) resultImgLeft.src = winkLeftImgUrl;
 
-    const avgScore = Math.round((winkRight.score + winkLeft.score) / 2);
+    // 左右のうち悪い方を項目スコアにする（他項目と同じ規則）
+    const avgScore = Math.min(winkRight.score, winkLeft.score);
     resultScore.innerText = avgScore;
 
     resultDetails.innerHTML = '';
