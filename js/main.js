@@ -12,6 +12,18 @@ import { NoseEvaluator } from './modules/eval_nose.js';
 import { HenojiEvaluator } from './modules/eval_henoji.js';
 import { SequenceManager } from './modules/sequence_manager.js';
 import { PdfGenerator } from './modules/pdf_generator.js';
+import {
+    MeasurementLog,
+    buildMetrics,
+    downloadText,
+    localDateString,
+    conditionLabel,
+    sexLabel,
+    CONDITIONS,
+    SEXES,
+    SIDES
+} from './modules/measurement_log.js';
+import { fmt } from './modules/stats.js';
 
 // === DOM要素の取得 ===
 const menuView = document.getElementById('menu-view');
@@ -49,6 +61,37 @@ const btnFinalHome = document.getElementById('btn-final-home');
 const btnPdf = document.getElementById('btn-pdf');
 const pdfRoot = document.getElementById('pdf-root');
 const languageToggle = document.getElementById('language-toggle');
+
+// 研究用ログ: 記録設定パネル
+const logPanel = document.getElementById('log-panel');
+const logPanelBadge = document.getElementById('log-panel-badge');
+const logEnabledInput = document.getElementById('log-enabled');
+const logSubjectIdInput = document.getElementById('log-subject-id');
+const logAgeInput = document.getElementById('log-age');
+const logSexSelect = document.getElementById('log-sex');
+const logConditionSelect = document.getElementById('log-condition');
+const logSideSelect = document.getElementById('log-side');
+const logTrialSelect = document.getElementById('log-trial');
+const logConsentInput = document.getElementById('log-consent');
+const logStatusEl = document.getElementById('log-status');
+const btnOpenLog = document.getElementById('btn-open-log');
+const resultLogNote = document.getElementById('result-log-note');
+const btnSaveImage = document.getElementById('btn-save-image');
+
+// 研究用ログ: 記録一覧画面
+const logView = document.getElementById('log-view');
+const logStatGrid = document.getElementById('log-stat-grid');
+const logProgressBody = document.getElementById('log-progress-body');
+const logRecordsBody = document.getElementById('log-records-body');
+const btnLogBack = document.getElementById('btn-log-back');
+const btnLogHome = document.getElementById('btn-log-home');
+const btnExportLong = document.getElementById('btn-export-long');
+const btnExportWide = document.getElementById('btn-export-wide');
+const btnExportSummary = document.getElementById('btn-export-summary');
+const btnExportJson = document.getElementById('btn-export-json');
+const btnImportJson = document.getElementById('btn-import-json');
+const btnClearLog = document.getElementById('btn-clear-log');
+const logImportFile = document.getElementById('log-import-file');
 
 // ウィンク結果表示用
 const winkResultBox = document.getElementById('wink-result-box');
@@ -153,6 +196,7 @@ let winkRight = null;
 let winkLeft = null;
 let winkRightImgUrl = '';
 let winkLeftImgUrl = '';
+let winkMmPerPx = null;
 
 function resetWinkState() {
     winkStep = 1;
@@ -160,6 +204,7 @@ function resetWinkState() {
     winkLeft = null;
     winkRightImgUrl = '';
     winkLeftImgUrl = '';
+    winkMmPerPx = null;
 }
 
 function setInstructionButtonLabel(mode) {
@@ -227,6 +272,20 @@ const ALL_STEPS = [
 
 const sequenceManager = new SequenceManager(ALL_STEPS);
 const pdfGenerator = new PdfGenerator(pdfRoot);
+const measurementLog = new MeasurementLog(ALL_STEPS);
+
+// 通し評価1回分をまとめるID（単発計測では null）
+let currentRunId = null;
+// 処理時間の計測用: 撮影ボタン押下 / 解析開始 の時刻
+let captureStartMs = 0;
+let analysisStartMs = 0;
+// 直近に記録したレコード（結果画面の表示と画像ファイル名に使う）
+let lastLoggedRecord = null;
+
+// 各 render*Result() の先頭で呼び、解析にかかった時間の起点にする
+function beginAnalysis() {
+    analysisStartMs = performance.now();
+}
 
 function isAllModeActive() {
     return sequenceManager?.active === true;
@@ -283,9 +342,66 @@ function collectResultImages() {
     return resultImg?.src ? [resultImg.src] : [];
 }
 
+// 結果データを画面に反映し、研究用ログに記録する（各 render*Result() 共通の締め処理）
+function publishResult(resultData, mmPerPx) {
+    const avgScore = Math.round(resultData.total / resultData.count);
+    resultScore.innerText = avgScore;
+
+    resultDetails.innerHTML = '';
+    resultData.details.forEach(item => {
+        const row = document.createElement('tr');
+        const scoreCell = (item.score === undefined || item.score === null) ? '' : item.score;
+        row.innerHTML = `<td>${item.name}</td><td>${item.value}</td><td>${scoreCell}</td>`;
+        resultDetails.appendChild(row);
+    });
+
+    logCurrentResult({
+        itemScore: avgScore,
+        scoreSum: resultData.total,
+        scoreCount: resultData.count,
+        metrics: buildMetrics(currentMode, resultData.extras),
+        mmPerPx
+    });
+
+    evalView.classList.add('hidden');
+    resultView.classList.remove('hidden');
+    updateResultButtons();
+    updateAllProgress();
+}
+
+// 1回の撮影結果をログに追加する。記録OFF/被験者ID未入力なら記録せず注意書きだけ出す。
+function logCurrentResult(payload) {
+    const now = performance.now();
+    let record = null;
+
+    if (measurementLog.isReady) {
+        record = measurementLog.add({
+            runId: isAllModeActive() ? currentRunId : null,
+            itemId: currentMode,
+            itemScore: payload.itemScore,
+            scoreSum: payload.scoreSum,
+            scoreCount: payload.scoreCount,
+            metrics: payload.metrics,
+            elapsedTotalMs: captureStartMs ? now - captureStartMs : null,
+            analysisMs: analysisStartMs ? now - analysisStartMs : null,
+            mmPerPx: payload.mmPerPx,
+            canvasW: canvas.width,
+            canvasH: canvas.height,
+            camera: isFrontCamera ? 'front' : 'rear',
+            captureMode: isAllModeActive() ? 'all' : 'single'
+        });
+    }
+
+    lastLoggedRecord = record;
+    updateResultLogNote(record);
+    updateLogPanelStatus();
+    return record;
+}
+
 function startAllMode() {
     const step = sequenceManager.start();
     if (!step) return;
+    currentRunId = `run_${Date.now().toString(36)}`;
     setResultViewMode('single');
     resetWinkState();
     if (finalView) finalView.classList.add('hidden');
@@ -546,7 +662,62 @@ const I18N = {
         'alerts.faceUnstable': '顔が安定して検出できませんでした。枠内で正面を向いてください。',
         'alerts.eyeUnstable': '顔（目）が安定して検出できませんでした。枠内で正面を向いてください。',
         'units.points': '点',
-        'progress.step': 'STEP'
+        'progress.step': 'STEP',
+        'log.panelTitle': '記録設定（研究用ログ）',
+        'log.enabled': '計測結果を記録する',
+        'log.subjectId': '被験者ID（匿名化）',
+        'log.age': '年齢',
+        'log.sex': '性別',
+        'log.condition': '条件',
+        'log.side': '麻痺側（擬似麻痺で抑制する側）',
+        'log.trial': '反復回数',
+        'log.consent': '顔写真掲載への書面同意（署名済み）',
+        'log.openLog': '記録一覧・書き出し',
+        'log.saveImage': '画像を保存',
+        'log.title': '記録一覧・書き出し',
+        'log.progressTitle': '撮影の進捗（被験者 × 条件 × 反復）',
+        'log.recordsTitle': '記録（新しい順・最大50件）',
+        'log.exportTitle': '書き出し',
+        'log.exportLong': 'CSV（long形式・生データ）',
+        'log.exportWide': 'CSV（wide形式・10項目スコア）',
+        'log.exportSummary': 'CSV（要約統計・平均±SD）',
+        'log.exportJson': 'JSONバックアップ',
+        'log.importJson': 'JSONを取り込む',
+        'log.clear': '記録を全消去',
+        'log.colSubject': '被験者',
+        'log.colCondition': '条件',
+        'log.colTrial': '反復',
+        'log.colItems': '項目',
+        'log.colTotal': '合計',
+        'log.colDate': '日付',
+        'log.colTime': '日時',
+        'log.colItem': '項目',
+        'log.colScore': '点',
+        'log.statRecords': '有効レコード',
+        'log.statSubjects': '被験者数',
+        'log.statRuns': '通し回数',
+        'log.statComplete': '10項目完了',
+        'log.statSuperseded': '再撮影で無効',
+        'log.statElapsed': '処理時間 平均',
+        'log.badgeOn': '記録中: {subject} / {condition} / 反復{trial}',
+        'log.badgeNoId': '被験者IDを入力してください',
+        'log.badgeOff': '記録OFF',
+        'log.hintReady': '結果が出るたびに自動で記録されます。同じ 被験者×条件×反復×項目 を撮り直すと、前の記録は「再撮影で無効」になり集計から外れます。',
+        'log.hintNoId': '被験者IDが未入力のため記録されません。IDを入れてから撮影してください。',
+        'log.hintOff': '記録はOFFです。チェックを入れると計測結果が保存されます。',
+        'log.hintQuota': '保存領域が上限に達しました。JSONバックアップを取ってから記録を消去してください。',
+        'log.noteSaved': '記録しました: {subject} / {condition} / 反復{trial} / {item}',
+        'log.noteSkipped': '未記録（{reason}）',
+        'log.reasonNoId': '被験者ID未入力',
+        'log.reasonOff': '記録OFF',
+        'log.empty': 'まだ記録がありません。',
+        'log.confirmClear': '保存済みの記録をすべて削除します。よろしいですか？（元に戻せません）',
+        'log.confirmDelete': 'この記録を削除しますか？',
+        'log.noData': '書き出せる記録がありません。',
+        'log.importDone': '{count}件の記録を取り込みました。',
+        'log.importFailed': '取り込みに失敗しました: {message}',
+        'log.imageNoTarget': '保存できる画像がありません。',
+        'log.unitMs': 'ms'
     },
     en: {
         'menu.title': 'Yanagihara Assessment',
@@ -587,7 +758,62 @@ const I18N = {
         'alerts.faceUnstable': 'Face could not be detected steadily. Face forward inside the guide.',
         'alerts.eyeUnstable': 'Face/eyes could not be detected steadily. Face forward inside the guide.',
         'units.points': 'pts',
-        'progress.step': 'STEP'
+        'progress.step': 'STEP',
+        'log.panelTitle': 'Logging (research record)',
+        'log.enabled': 'Record measurement results',
+        'log.subjectId': 'Subject ID (anonymized)',
+        'log.age': 'Age',
+        'log.sex': 'Sex',
+        'log.condition': 'Condition',
+        'log.side': 'Palsy side (side suppressed in simulated palsy)',
+        'log.trial': 'Repetition',
+        'log.consent': 'Written consent for photo publication (signed)',
+        'log.openLog': 'Records / export',
+        'log.saveImage': 'Save image',
+        'log.title': 'Records / Export',
+        'log.progressTitle': 'Capture progress (subject × condition × repetition)',
+        'log.recordsTitle': 'Records (newest first, up to 50)',
+        'log.exportTitle': 'Export',
+        'log.exportLong': 'CSV (long format, raw data)',
+        'log.exportWide': 'CSV (wide format, 10 item scores)',
+        'log.exportSummary': 'CSV (summary, mean ± SD)',
+        'log.exportJson': 'JSON backup',
+        'log.importJson': 'Import JSON',
+        'log.clear': 'Delete all records',
+        'log.colSubject': 'Subject',
+        'log.colCondition': 'Condition',
+        'log.colTrial': 'Rep.',
+        'log.colItems': 'Items',
+        'log.colTotal': 'Total',
+        'log.colDate': 'Date',
+        'log.colTime': 'Timestamp',
+        'log.colItem': 'Item',
+        'log.colScore': 'Pts',
+        'log.statRecords': 'Active records',
+        'log.statSubjects': 'Subjects',
+        'log.statRuns': 'Runs',
+        'log.statComplete': 'Complete (10 items)',
+        'log.statSuperseded': 'Superseded by retake',
+        'log.statElapsed': 'Mean processing time',
+        'log.badgeOn': 'Recording: {subject} / {condition} / rep. {trial}',
+        'log.badgeNoId': 'Enter a subject ID',
+        'log.badgeOff': 'Logging OFF',
+        'log.hintReady': 'Every result is logged automatically. Re-capturing the same subject × condition × repetition × item marks the previous record as superseded and excludes it from the summary.',
+        'log.hintNoId': 'Nothing is logged until a subject ID is entered.',
+        'log.hintOff': 'Logging is off. Tick the box to store measurement results.',
+        'log.hintQuota': 'Storage limit reached. Export a JSON backup, then clear the records.',
+        'log.noteSaved': 'Logged: {subject} / {condition} / rep. {trial} / {item}',
+        'log.noteSkipped': 'Not logged ({reason})',
+        'log.reasonNoId': 'no subject ID',
+        'log.reasonOff': 'logging off',
+        'log.empty': 'No records yet.',
+        'log.confirmClear': 'Delete every stored record? This cannot be undone.',
+        'log.confirmDelete': 'Delete this record?',
+        'log.noData': 'There are no records to export.',
+        'log.importDone': 'Imported {count} record(s).',
+        'log.importFailed': 'Import failed: {message}',
+        'log.imageNoTarget': 'There is no image to save.',
+        'log.unitMs': 'ms'
     }
 };
 
@@ -609,8 +835,10 @@ const MODE_NAMES_JA = {
     all: '全ての項目'
 };
 
-function t(key) {
-    return I18N[currentLang]?.[key] ?? I18N.ja[key] ?? key;
+function t(key, vars) {
+    const text = I18N[currentLang]?.[key] ?? I18N.ja[key] ?? key;
+    if (!vars) return text;
+    return text.replace(/\{(\w+)\}/g, (match, name) => (vars[name] ?? match));
 }
 
 function getModeUi(mode) {
@@ -639,6 +867,13 @@ function applyLanguage() {
     document.querySelectorAll('.menu-item[data-mode]').forEach(btn => {
         btn.textContent = getModeName(btn.dataset.mode);
     });
+
+    // 記録UIは選択肢のラベルも言語に追従させる
+    syncLogPanel();
+    renderLogView();
+    if (resultLogNote?.textContent) updateResultLogNote(lastLoggedRecord);
+    if (logView && !logView.classList.contains('hidden')) return;
+
     if (finalView && !finalView.classList.contains('hidden')) {
         showFinalResults();
         return;
@@ -671,11 +906,311 @@ if (languageToggle) {
     });
 }
 
+// =====================================================================
+// === 研究用ログ（記録設定パネル / 記録一覧画面） ===
+// =====================================================================
+
+const TRIAL_OPTIONS = [1, 2, 3, 4, 5].map(n => ({
+    value: String(n),
+    ja: `${n}回目`,
+    en: `#${n}`
+}));
+
+function fillSelect(select, list, selected) {
+    if (!select) return;
+    select.innerHTML = '';
+    list.forEach(item => {
+        const opt = document.createElement('option');
+        opt.value = item.value;
+        opt.textContent = currentLang === 'en' ? item.en : item.ja;
+        select.appendChild(opt);
+    });
+    select.value = String(selected);
+}
+
+// meta（被験者情報）→ パネルの入力欄へ反映
+function syncLogPanel() {
+    const m = measurementLog.meta;
+    if (logEnabledInput) logEnabledInput.checked = m.enabled === true;
+    if (logSubjectIdInput) logSubjectIdInput.value = m.subjectId ?? '';
+    if (logAgeInput) logAgeInput.value = m.age ?? '';
+    if (logConsentInput) logConsentInput.checked = m.consent === true;
+    fillSelect(logSexSelect, SEXES, m.sex);
+    fillSelect(logConditionSelect, CONDITIONS, m.condition);
+    fillSelect(logSideSelect, SIDES, m.paralysisSide);
+    fillSelect(logTrialSelect, TRIAL_OPTIONS, m.trial);
+    updateLogPanelStatus();
+}
+
+function updateLogPanelStatus() {
+    if (!logPanelBadge || !logStatusEl) return;
+    const m = measurementLog.meta;
+    const enabled = m.enabled === true;
+    const subject = String(m.subjectId ?? '').trim();
+
+    let badge;
+    let hint;
+    let tone;
+    if (!enabled) {
+        badge = t('log.badgeOff');
+        hint = t('log.hintOff');
+        tone = 'warn';
+    } else if (subject === '') {
+        badge = t('log.badgeNoId');
+        hint = t('log.hintNoId');
+        tone = 'warn';
+    } else {
+        badge = t('log.badgeOn', {
+            subject,
+            condition: conditionLabel(m.condition, currentLang),
+            trial: m.trial
+        });
+        hint = t('log.hintReady');
+        tone = 'ok';
+    }
+
+    // 保存に失敗している場合（localStorage の容量超過など）は最優先で知らせる
+    if (measurementLog.lastError) {
+        hint = t('log.hintQuota');
+        tone = 'error';
+    }
+
+    logPanelBadge.textContent = badge;
+    logPanelBadge.classList.toggle('log-badge-off', tone !== 'ok');
+    logStatusEl.textContent = hint;
+    logStatusEl.classList.toggle('log-status-warn', tone === 'warn');
+    logStatusEl.classList.toggle('log-status-error', tone === 'error');
+}
+
+function bindLogPanel() {
+    const saveAndRefresh = (patch) => {
+        measurementLog.saveMeta(patch);
+        updateLogPanelStatus();
+    };
+
+    logEnabledInput?.addEventListener('change', () => saveAndRefresh({ enabled: logEnabledInput.checked }));
+    logConsentInput?.addEventListener('change', () => saveAndRefresh({ consent: logConsentInput.checked }));
+    logSubjectIdInput?.addEventListener('input', () => saveAndRefresh({ subjectId: logSubjectIdInput.value }));
+    logAgeInput?.addEventListener('input', () => saveAndRefresh({ age: logAgeInput.value }));
+    logSexSelect?.addEventListener('change', () => saveAndRefresh({ sex: logSexSelect.value }));
+    logConditionSelect?.addEventListener('change', () => saveAndRefresh({ condition: logConditionSelect.value }));
+    logSideSelect?.addEventListener('change', () => saveAndRefresh({ paralysisSide: logSideSelect.value }));
+    logTrialSelect?.addEventListener('change', () => saveAndRefresh({ trial: Number(logTrialSelect.value) || 1 }));
+
+    btnOpenLog?.addEventListener('click', showLogView);
+}
+
+// 結果画面に「記録した／しなかった」を表示する
+function updateResultLogNote(record) {
+    if (!resultLogNote) return;
+
+    if (record) {
+        resultLogNote.textContent = t('log.noteSaved', {
+            subject: record.subjectId,
+            condition: conditionLabel(record.condition, currentLang),
+            trial: record.trial,
+            item: getModeName(record.itemId)
+        });
+        resultLogNote.classList.remove('log-note-warn');
+        return;
+    }
+
+    const reason = measurementLog.meta.enabled === true ? t('log.reasonNoId') : t('log.reasonOff');
+    resultLogNote.textContent = t('log.noteSkipped', { reason });
+    resultLogNote.classList.add('log-note-warn');
+}
+
+// --- 結果画像の保存 ---
+function currentImageTargets() {
+    if (currentMode === 'wink') {
+        const targets = [];
+        if (winkRightImgUrl) targets.push({ suffix: 'right', url: winkRightImgUrl });
+        if (winkLeftImgUrl) targets.push({ suffix: 'left', url: winkLeftImgUrl });
+        return targets;
+    }
+    const src = resultImg?.src ?? '';
+    return src.startsWith('data:') ? [{ suffix: '', url: src }] : [];
+}
+
+function imageFilename(suffix) {
+    const m = measurementLog.meta;
+    const subject = String(m.subjectId ?? '').trim() || 'nosubject';
+    const parts = [subject, m.condition, `t${m.trial}`, currentMode ?? 'item'];
+    if (suffix) parts.push(suffix);
+    parts.push(localDateString().replace(/-/g, ''));
+    return `${parts.join('_')}.png`;
+}
+
+function downloadDataUrl(filename, dataUrl) {
+    const a = document.createElement('a');
+    a.href = dataUrl;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+}
+
+if (btnSaveImage) {
+    btnSaveImage.onclick = () => {
+        const targets = currentImageTargets();
+        if (targets.length === 0) {
+            alert(t('log.imageNoTarget'));
+            return;
+        }
+        targets.forEach(target => downloadDataUrl(imageFilename(target.suffix), target.url));
+    };
+}
+
+// --- 記録一覧画面 ---
+function showLogView() {
+    menuView.classList.add('hidden');
+    instructionView.classList.add('hidden');
+    evalView.classList.add('hidden');
+    resultView.classList.add('hidden');
+    if (finalView) finalView.classList.add('hidden');
+    logView?.classList.remove('hidden');
+    renderLogView();
+}
+
+function hideLogView() {
+    logView?.classList.add('hidden');
+    menuView.classList.remove('hidden');
+    syncLogPanel();
+}
+
+function statTile(label, value, unit = '') {
+    const unitHtml = unit ? `<span class="log-stat-unit">${unit}</span>` : '';
+    return `<div class="log-stat">
+        <div class="log-stat-label">${label}</div>
+        <div class="log-stat-value">${value}${unitHtml}</div>
+    </div>`;
+}
+
+function renderLogView() {
+    if (!logView || logView.classList.contains('hidden')) return;
+
+    const s = measurementLog.stats();
+
+    if (logStatGrid) {
+        logStatGrid.innerHTML = [
+            statTile(t('log.statRecords'), s.activeRecords),
+            statTile(t('log.statSubjects'), s.subjects),
+            statTile(t('log.statRuns'), s.runs),
+            statTile(t('log.statComplete'), s.completeRuns),
+            statTile(t('log.statSuperseded'), s.supersededRecords),
+            statTile(t('log.statElapsed'), s.elapsedMean === null ? '—' : fmt(s.elapsedMean, 0), t('log.unitMs'))
+        ].join('');
+    }
+
+    if (logProgressBody) {
+        const runs = measurementLog.groupedRuns();
+        logProgressBody.innerHTML = '';
+        if (runs.length === 0) {
+            logProgressBody.innerHTML = `<tr><td colspan="6" class="log-empty">${t('log.empty')}</td></tr>`;
+        } else {
+            runs.forEach(run => {
+                const tr = document.createElement('tr');
+                if (!run.complete) tr.classList.add('log-row-incomplete');
+                tr.innerHTML = `<td>${run.subjectId}</td>`
+                    + `<td>${conditionLabel(run.condition, currentLang)}</td>`
+                    + `<td>${run.trial}</td>`
+                    + `<td>${run.itemsDone} / ${ALL_STEPS.length}</td>`
+                    + `<td>${run.totalScore} / ${ALL_STEPS.length * 4}</td>`
+                    + `<td>${run.captureDate}</td>`;
+                logProgressBody.appendChild(tr);
+            });
+        }
+    }
+
+    if (logRecordsBody) {
+        const recent = measurementLog.records.slice().reverse().slice(0, 50);
+        logRecordsBody.innerHTML = '';
+        if (recent.length === 0) {
+            logRecordsBody.innerHTML = `<tr><td colspan="7" class="log-empty">${t('log.empty')}</td></tr>`;
+        } else {
+            recent.forEach(r => {
+                const tr = document.createElement('tr');
+                if (r.superseded) tr.classList.add('log-row-incomplete');
+                const time = r.timestamp.slice(5, 16).replace('T', ' ');
+                tr.innerHTML = `<td>${time}</td>`
+                    + `<td>${r.subjectId}</td>`
+                    + `<td>${conditionLabel(r.condition, currentLang)}</td>`
+                    + `<td>${r.trial}</td>`
+                    + `<td>${getModeName(r.itemId)}${r.superseded ? ' *' : ''}</td>`
+                    + `<td>${r.itemScore ?? ''}</td>`
+                    + `<td><button type="button" class="log-row-delete" data-record-id="${r.recordId}" aria-label="delete">✕</button></td>`;
+                logRecordsBody.appendChild(tr);
+            });
+        }
+    }
+}
+
+function exportLog(kind) {
+    if (measurementLog.records.length === 0) {
+        alert(t('log.noData'));
+        return;
+    }
+    if (kind === 'json') {
+        downloadText(`${measurementLog.filenameStem('backup')}.json`, measurementLog.toJson(), 'application/json;charset=utf-8');
+        return;
+    }
+    const builders = {
+        long: () => measurementLog.toLongCsv(),
+        wide: () => measurementLog.toWideCsv(),
+        summary: () => measurementLog.toSummaryCsv()
+    };
+    downloadText(`${measurementLog.filenameStem(kind)}.csv`, builders[kind]());
+}
+
+function bindLogView() {
+    btnLogBack?.addEventListener('click', hideLogView);
+    btnLogHome?.addEventListener('click', hideLogView);
+    btnExportLong?.addEventListener('click', () => exportLog('long'));
+    btnExportWide?.addEventListener('click', () => exportLog('wide'));
+    btnExportSummary?.addEventListener('click', () => exportLog('summary'));
+    btnExportJson?.addEventListener('click', () => exportLog('json'));
+
+    btnClearLog?.addEventListener('click', () => {
+        if (!confirm(t('log.confirmClear'))) return;
+        measurementLog.clear();
+        renderLogView();
+        updateLogPanelStatus();
+    });
+
+    btnImportJson?.addEventListener('click', () => logImportFile?.click());
+    logImportFile?.addEventListener('change', async () => {
+        const file = logImportFile.files?.[0];
+        if (!file) return;
+        try {
+            const added = measurementLog.importJson(await file.text());
+            alert(t('log.importDone', { count: added }));
+            renderLogView();
+        } catch (err) {
+            alert(t('log.importFailed', { message: err?.message ?? String(err) }));
+        } finally {
+            logImportFile.value = '';
+        }
+    });
+
+    // 行ごとの削除はイベント委譲で扱う（一覧は再描画のたびに作り直すため）
+    logRecordsBody?.addEventListener('click', (event) => {
+        const btn = event.target.closest('.log-row-delete');
+        if (!btn) return;
+        if (!confirm(t('log.confirmDelete'))) return;
+        measurementLog.remove(btn.dataset.recordId);
+        renderLogView();
+    });
+}
+
 // === 1. 初期化 ===
 async function init() {
     status.innerText = "Loading AI Model...";
+
+    // 研究用ログ（AIモデルの読み込みを待たずに使えるようにしておく）
+    bindLogPanel();
+    bindLogView();
     applyLanguage();
-    
+
     // MediaPipeロード
     const vision = await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision/wasm");
     faceLandmarker = await FaceLandmarker.createFromOptions(vision, {
@@ -941,6 +1476,12 @@ async function predictWebcam() {
 // === 5. アクションボタン（カウントダウン開始） ===
 btnAction.onclick = () => {
     if (!faceLandmarker || !currentEvaluator) return;
+
+    // 処理時間の起点（撮影ボタン押下）。
+    // 片目つぶりは右目→左目の2ステップなので、1ステップ目の押下から通して測る。
+    if (currentMode !== 'wink' || winkStep === 1) {
+        captureStartMs = performance.now();
+    }
 
     btnAction.disabled = true;
 
@@ -1848,6 +2389,7 @@ async function performCheekCapture() {
 
 async function renderCheekResult(frameBitmap, restLandmarks, maxLandmarks, candidates) {
     setResultViewMode('single');
+    beginAnalysis();
     const w = canvas.width;
     const h = canvas.height;
 
@@ -1888,25 +2430,12 @@ async function renderCheekResult(frameBitmap, restLandmarks, maxLandmarks, candi
     ctx.restore();
 
     resultImg.src = canvas.toDataURL('image/png');
-    const avgScore = Math.round(resultData.total / resultData.count);
-    resultScore.innerText = avgScore;
-
-    resultDetails.innerHTML = '';
-    resultData.details.forEach(item => {
-        const row = document.createElement('tr');
-        const scoreCell = (item.score === undefined || item.score === null) ? '' : item.score;
-        row.innerHTML = `<td>${item.name}</td><td>${item.value}</td><td>${scoreCell}</td>`;
-        resultDetails.appendChild(row);
-    });
-
-    evalView.classList.add('hidden');
-    resultView.classList.remove('hidden');
-    updateResultButtons();
-    updateAllProgress();
+    publishResult(resultData, mmPerPx);
 }
 
 async function renderWhistleResult(frameBitmap, restLandmarks, actLandmarks) {
     setResultViewMode('single');
+    beginAnalysis();
     const w = canvas.width;
     const h = canvas.height;
 
@@ -1943,25 +2472,12 @@ async function renderWhistleResult(frameBitmap, restLandmarks, actLandmarks) {
     ctx.restore();
 
     resultImg.src = canvas.toDataURL('image/png');
-    const avgScore = Math.round(resultData.total / resultData.count);
-    resultScore.innerText = avgScore;
-
-    resultDetails.innerHTML = '';
-    resultData.details.forEach(item => {
-        const row = document.createElement('tr');
-        const scoreCell = (item.score === undefined || item.score === null) ? '' : item.score;
-        row.innerHTML = `<td>${item.name}</td><td>${item.value}</td><td>${scoreCell}</td>`;
-        resultDetails.appendChild(row);
-    });
-
-    evalView.classList.add('hidden');
-    resultView.classList.remove('hidden');
-    updateResultButtons();
-    updateAllProgress();
+    publishResult(resultData, mmPerPx);
 }
 
 async function renderWrinkleResult(frameBitmap, restLandmarks, maxLandmarks) {
     setResultViewMode('single');
+    beginAnalysis();
     const w = canvas.width;
     const h = canvas.height;
 
@@ -1998,25 +2514,12 @@ async function renderWrinkleResult(frameBitmap, restLandmarks, maxLandmarks) {
     ctx.restore();
 
     resultImg.src = canvas.toDataURL('image/png');
-    const avgScore = Math.round(resultData.total / resultData.count);
-    resultScore.innerText = avgScore;
-
-    resultDetails.innerHTML = '';
-    resultData.details.forEach(item => {
-        const row = document.createElement('tr');
-        const scoreCell = (item.score === undefined || item.score === null) ? '' : item.score;
-        row.innerHTML = `<td>${item.name}</td><td>${item.value}</td><td>${scoreCell}</td>`;
-        resultDetails.appendChild(row);
-    });
-
-    evalView.classList.add('hidden');
-    resultView.classList.remove('hidden');
-    updateResultButtons();
-    updateAllProgress();
+    publishResult(resultData, mmPerPx);
 }
 
 async function renderNoseResult(frameBitmap, restLandmarks, maxLandmarks) {
     setResultViewMode('single');
+    beginAnalysis();
     const w = canvas.width;
     const h = canvas.height;
 
@@ -2053,25 +2556,12 @@ async function renderNoseResult(frameBitmap, restLandmarks, maxLandmarks) {
     ctx.restore();
 
     resultImg.src = canvas.toDataURL('image/png');
-    const avgScore = Math.round(resultData.total / resultData.count);
-    resultScore.innerText = avgScore;
-
-    resultDetails.innerHTML = '';
-    resultData.details.forEach(item => {
-        const row = document.createElement('tr');
-        const scoreCell = (item.score === undefined || item.score === null) ? '' : item.score;
-        row.innerHTML = `<td>${item.name}</td><td>${item.value}</td><td>${scoreCell}</td>`;
-        resultDetails.appendChild(row);
-    });
-
-    evalView.classList.add('hidden');
-    resultView.classList.remove('hidden');
-    updateResultButtons();
-    updateAllProgress();
+    publishResult(resultData, mmPerPx);
 }
 
 async function renderHenojiResult(frameBitmap, restLandmarks, maxLandmarks) {
     setResultViewMode('single');
+    beginAnalysis();
     const w = canvas.width;
     const h = canvas.height;
 
@@ -2108,21 +2598,7 @@ async function renderHenojiResult(frameBitmap, restLandmarks, maxLandmarks) {
     ctx.restore();
 
     resultImg.src = canvas.toDataURL('image/png');
-    const avgScore = Math.round(resultData.total / resultData.count);
-    resultScore.innerText = avgScore;
-
-    resultDetails.innerHTML = '';
-    resultData.details.forEach(item => {
-        const row = document.createElement('tr');
-        const scoreCell = (item.score === undefined || item.score === null) ? '' : item.score;
-        row.innerHTML = `<td>${item.name}</td><td>${item.value}</td><td>${scoreCell}</td>`;
-        resultDetails.appendChild(row);
-    });
-
-    evalView.classList.add('hidden');
-    resultView.classList.remove('hidden');
-    updateResultButtons();
-    updateAllProgress();
+    publishResult(resultData, mmPerPx);
 }
 
 function rotatePoint(p, origin, rad) {
@@ -2267,6 +2743,7 @@ async function performLightCloseCapture() {
 
 async function renderLightCloseResult(frameBitmap, openLandmarks, closedLandmarks) {
     setResultViewMode('single');
+    beginAnalysis();
     const w = canvas.width;
     const h = canvas.height;
 
@@ -2306,25 +2783,12 @@ async function renderLightCloseResult(frameBitmap, openLandmarks, closedLandmark
 
     // 結果画面へ反映
     resultImg.src = canvas.toDataURL('image/png');
-    const avgScore = Math.round(resultData.total / resultData.count);
-    resultScore.innerText = avgScore;
-
-    resultDetails.innerHTML = '';
-    resultData.details.forEach(item => {
-        const row = document.createElement('tr');
-        const scoreCell = (item.score === undefined || item.score === null) ? '' : item.score;
-        row.innerHTML = `<td>${item.name}</td><td>${item.value}</td><td>${scoreCell}</td>`;
-        resultDetails.appendChild(row);
-    });
-
-    evalView.classList.add('hidden');
-    resultView.classList.remove('hidden');
-    updateResultButtons();
-    updateAllProgress();
+    publishResult(resultData, mmPerPx);
 }
 
 async function renderEeeResult(frameBitmap, restLandmarks, maxLandmarks) {
     setResultViewMode('single');
+    beginAnalysis();
     const w = canvas.width;
     const h = canvas.height;
 
@@ -2364,21 +2828,7 @@ async function renderEeeResult(frameBitmap, restLandmarks, maxLandmarks) {
 
     // 結果画面へ反映
     resultImg.src = canvas.toDataURL('image/png');
-    const avgScore = Math.round(resultData.total / resultData.count);
-    resultScore.innerText = avgScore;
-
-    resultDetails.innerHTML = '';
-    resultData.details.forEach(item => {
-        const row = document.createElement('tr');
-        const scoreCell = (item.score === undefined || item.score === null) ? '' : item.score;
-        row.innerHTML = `<td>${item.name}</td><td>${item.value}</td><td>${scoreCell}</td>`;
-        resultDetails.appendChild(row);
-    });
-
-    evalView.classList.add('hidden');
-    resultView.classList.remove('hidden');
-    updateResultButtons();
-    updateAllProgress();
+    publishResult(resultData, mmPerPx);
 }
 
 async function performWinkCapture() {
@@ -2481,10 +2931,12 @@ async function performWinkCapture() {
 }
 
 async function renderWinkStepResult(frameBitmap, openLandmarks, closedLandmarks, targetSide) {
+    beginAnalysis();
     const w = canvas.width;
     const h = canvas.height;
 
     const mmPerPx = calcMmPerPx(openLandmarks, w, h);
+    winkMmPerPx = mmPerPx;
 
     // 顔の傾き補正（虹彩中心を利用）
     const il = closedLandmarks[CFG.ID.IRIS_L_CENTER];
@@ -2543,6 +2995,14 @@ async function renderWinkFinalResult() {
         resultDetails.appendChild(tr);
     });
 
+    logCurrentResult({
+        itemScore: avgScore,
+        scoreSum: winkRight.score + winkLeft.score,
+        scoreCount: 2,
+        metrics: buildMetrics('wink', { right: winkRight, left: winkLeft }),
+        mmPerPx: winkMmPerPx
+    });
+
     evalView.classList.add('hidden');
     resultView.classList.remove('hidden');
     updateResultButtons();
@@ -2572,6 +3032,7 @@ function startCountdown(seconds, callback) {
 // 6. 実際の撮影・解析・結果表示 (丸ごと差し替え)
 function performCapture() {
     setResultViewMode('single');
+    beginAnalysis();
     let startTimeMs = performance.now();
     let results = faceLandmarker.detectForVideo(video, startTimeMs);
 
@@ -2635,21 +3096,7 @@ function performCapture() {
 
         // --- 結果画面へ反映 ---
         resultImg.src = canvas.toDataURL('image/png');
-        
-        const avgScore = Math.round(resultData.total / resultData.count);
-        resultScore.innerText = avgScore;
-
-        resultDetails.innerHTML = "";
-        resultData.details.forEach(item => {
-            const row = document.createElement('tr');
-            row.innerHTML = `<td>${item.name}</td><td>${item.value}</td><td>${item.score}</td>`;
-            resultDetails.appendChild(row);
-        });
-
-        evalView.classList.add('hidden');
-        resultView.classList.remove('hidden');
-        updateResultButtons();
-        updateAllProgress();
+        publishResult(resultData, mmPerPx);
 
     } else {
         alert(t('alerts.faceNotFound'));

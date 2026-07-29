@@ -101,17 +101,28 @@ export class RestEvaluator {
             { label: '口角の高さ', l: CFG.ID.MOUTH_L, r: CFG.ID.MOUTH_R, code: 'Mouth' }
         ];
 
+        // 記録用に数値をそのまま控えておく（表示用 details は文字列のため）
+        const extras = {};
+
         pairs.forEach(pair => {
             const pL = getCoord(landmarks, pair.l, width, height);
             const pR = getCoord(landmarks, pair.r, width, height);
-            
+
             // ★変更点: 単純な pL.y ではなく、補正後の getRelativeY を使う
             const relY_L = getRelativeY(pL);
             const relY_R = getRelativeY(pR);
 
             const diffMm = Math.abs(relY_L - relY_R) * mmPerPx;
             const score = calcScoreDiff(diffMm, CFG.THRESH_REST[pair.code]);
-            
+
+            if (pair.code === 'Eye') {
+                extras.eyeDiffMm = diffMm;
+                extras.scoreEye = score;
+            } else {
+                extras.mouthDiffMm = diffMm;
+                extras.scoreMouth = score;
+            }
+
             totalScore += score;
             count++;
 
@@ -146,7 +157,10 @@ export class RestEvaluator {
         if (degreeDiff > 180) degreeDiff = 360 - degreeDiff; // 反対側から回った場合などの補正
 
         const scorePhil = calcScoreDiff(degreeDiff, CFG.THRESH_PHILTRUM_DEG);
-        
+
+        extras.philtrumDeg = degreeDiff;
+        extras.scorePhiltrum = scorePhil;
+
         totalScore += scorePhil;
         count++;
 
@@ -163,7 +177,8 @@ export class RestEvaluator {
         return {
             total: totalScore,
             count: count,
-            details: details
+            details: details,
+            extras
         };
     }
 }

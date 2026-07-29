@@ -510,3 +510,250 @@ video, canvas {
 .hidden {
     display: none;
 }
+
+/* === 研究用ログ（記録設定パネル / 記録一覧画面） === */
+
+.log-panel {
+    width: 100%;
+    box-sizing: border-box;
+    background: #f6f7f9;
+    border: 1px solid #d9dde3;
+    border-radius: 12px;
+    margin-bottom: 18px;
+    text-align: left;
+}
+
+.log-panel > summary {
+    list-style: none;
+    cursor: pointer;
+    padding: 12px 14px;
+    font-weight: 700;
+    font-size: 0.95rem;
+    color: #222;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.log-panel > summary::-webkit-details-marker { display: none; }
+
+.log-panel > summary::before {
+    content: '▶';
+    font-size: 0.7rem;
+    color: #888;
+    transition: transform 0.15s ease;
+}
+
+.log-panel[open] > summary::before { transform: rotate(90deg); }
+
+.log-badge {
+    margin-left: auto;
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: #555;
+    background: #e6e9ee;
+    border-radius: 999px;
+    padding: 3px 10px;
+    white-space: nowrap;
+}
+
+.log-badge.log-badge-off {
+    color: #8a5a00;
+    background: #ffeec2;
+}
+
+.log-panel-body {
+    padding: 0 14px 14px;
+    border-top: 1px solid #e2e6eb;
+}
+
+.log-field-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px 12px;
+    margin: 12px 0;
+}
+
+.log-field-grid label {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 0.78rem;
+    color: #444;
+    font-weight: 600;
+}
+
+.log-field-grid input,
+.log-field-grid select {
+    font-size: 0.95rem;
+    padding: 8px;
+    border: 1px solid #c6ccd4;
+    border-radius: 8px;
+    background: white;
+    color: black;
+    width: 100%;
+    box-sizing: border-box;
+}
+
+.log-field-grid input:focus,
+.log-field-grid select:focus {
+    outline: 2px solid #007bff;
+    outline-offset: -1px;
+}
+
+.log-check {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    font-size: 0.85rem;
+    color: #333;
+    margin: 10px 0;
+    line-height: 1.4;
+}
+
+.log-check input { margin-top: 2px; flex: none; }
+
+.log-status {
+    margin: 10px 0 0;
+    font-size: 0.8rem;
+    line-height: 1.45;
+    color: #2e7d32;
+}
+
+.log-status.log-status-warn { color: #b26a00; }
+.log-status.log-status-error { color: #c62828; }
+
+.log-panel-actions {
+    display: flex;
+    gap: 8px;
+    margin-top: 12px;
+}
+
+.log-note {
+    width: 100%;
+    margin: 0 0 6px;
+    font-size: 0.78rem;
+    color: #555;
+    text-align: left;
+    min-height: 1em;
+}
+
+.log-note.log-note-warn { color: #b26a00; }
+
+/* --- 記録一覧画面 --- */
+
+.log-section-title {
+    width: 100%;
+    font-size: 0.95rem;
+    margin: 22px 0 0;
+    color: #222;
+    text-align: left;
+}
+
+.log-stat-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+    gap: 10px;
+    width: 100%;
+    margin-top: 8px;
+}
+
+.log-stat {
+    background: #f6f7f9;
+    border: 1px solid #d9dde3;
+    border-radius: 10px;
+    padding: 10px 12px;
+}
+
+.log-stat-label {
+    font-size: 0.72rem;
+    color: #666;
+    margin-bottom: 4px;
+}
+
+.log-stat-value {
+    font-size: 1.15rem;
+    font-weight: 800;
+    color: #111;
+}
+
+.log-stat-value .log-stat-unit {
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: #666;
+    margin-left: 3px;
+}
+
+.log-table-wrap {
+    width: 100%;
+    max-height: 320px;
+    overflow: auto;
+    border: 1px solid #e2e6eb;
+    border-radius: 10px;
+    margin-top: 8px;
+}
+
+.log-table {
+    margin-top: 0;
+    font-size: 0.8rem;
+}
+
+.log-table th {
+    position: sticky;
+    top: 0;
+    background: #f6f7f9;
+    z-index: 1;
+}
+
+.log-table th,
+.log-table td {
+    padding: 6px 8px;
+    white-space: nowrap;
+}
+
+/* 一覧表は右寄せ・太字の共通指定を打ち消す */
+.log-table td:last-child {
+    text-align: left;
+    font-weight: normal;
+}
+
+.log-table tr.log-row-incomplete td { color: #b26a00; }
+
+.log-empty {
+    padding: 14px;
+    font-size: 0.82rem;
+    color: #777;
+    text-align: center;
+}
+
+.log-row-delete {
+    background: none;
+    border: none;
+    color: #c62828;
+    font-size: 0.9rem;
+    cursor: pointer;
+    padding: 0 4px;
+}
+
+.log-export-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    width: 100%;
+    margin-top: 10px;
+}
+
+.log-export-grid .small-btn {
+    width: 100%;
+    box-sizing: border-box;
+    text-align: center;
+}
+
+.log-danger { background: #a02020; }
+
+@media (max-width: 480px) {
+    .log-field-grid,
+    .log-export-grid {
+        grid-template-columns: 1fr;
+    }
+}

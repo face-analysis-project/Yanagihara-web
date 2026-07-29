@@ -17,7 +17,59 @@
     <div id="menu-view" class="container">
         <h1 data-i18n="menu.title">柳原法 評価項目選択</h1>
         <p class="description" data-i18n="menu.description">評価したい項目を選択してください。</p>
-        
+
+        <details id="log-panel" class="log-panel">
+            <summary>
+                <span data-i18n="log.panelTitle">記録設定（研究用ログ）</span>
+                <span id="log-panel-badge" class="log-badge"></span>
+            </summary>
+
+            <div class="log-panel-body">
+                <label class="log-check">
+                    <input type="checkbox" id="log-enabled">
+                    <span data-i18n="log.enabled">計測結果を記録する</span>
+                </label>
+
+                <div class="log-field-grid">
+                    <label>
+                        <span data-i18n="log.subjectId">被験者ID（匿名化）</span>
+                        <input type="text" id="log-subject-id" placeholder="S01" autocomplete="off" spellcheck="false">
+                    </label>
+                    <label>
+                        <span data-i18n="log.age">年齢</span>
+                        <input type="number" id="log-age" min="0" max="120" inputmode="numeric" placeholder="--">
+                    </label>
+                    <label>
+                        <span data-i18n="log.sex">性別</span>
+                        <select id="log-sex"></select>
+                    </label>
+                    <label>
+                        <span data-i18n="log.condition">条件</span>
+                        <select id="log-condition"></select>
+                    </label>
+                    <label>
+                        <span data-i18n="log.side">麻痺側（擬似麻痺で抑制する側）</span>
+                        <select id="log-side"></select>
+                    </label>
+                    <label>
+                        <span data-i18n="log.trial">反復回数</span>
+                        <select id="log-trial"></select>
+                    </label>
+                </div>
+
+                <label class="log-check">
+                    <input type="checkbox" id="log-consent">
+                    <span data-i18n="log.consent">顔写真掲載への書面同意（署名済み）</span>
+                </label>
+
+                <p id="log-status" class="log-status"></p>
+
+                <div class="log-panel-actions">
+                    <button type="button" id="btn-open-log" class="small-btn" data-i18n="log.openLog">記録一覧・書き出し</button>
+                </div>
+            </div>
+        </details>
+
         <div class="menu-grid">
             <button class="menu-item" data-mode="rest">安静時</button>
             <button class="menu-item" data-mode="wrinkle">額のしわ寄せ</button>
@@ -105,7 +157,9 @@
 
         <div class="result-action-row">
             <button id="btn-retry" class="small-btn" data-i18n="buttons.retry">← 再撮影</button>
+            <button id="btn-save-image" class="small-btn" data-i18n="log.saveImage">画像を保存</button>
         </div>
+        <p id="result-log-note" class="log-note"></p>
 
         <div class="score-panel">
             <div data-i18n="result.totalAverage">総合スコア (平均)</div>
@@ -152,6 +206,63 @@
 
         <button id="btn-pdf" class="action-btn btn-next hidden" data-i18n="buttons.pdf">PDFレポートをダウンロード</button>
         <button id="btn-final-home" class="action-btn btn-home" data-i18n="buttons.home">評価選択画面に戻る</button>
+    </div>
+
+    <div id="log-view" class="container hidden">
+        <div class="header-row">
+            <button id="btn-log-back" class="small-btn" data-i18n="buttons.back">← 戻る</button>
+            <h1 data-i18n="log.title">記録一覧・書き出し</h1>
+        </div>
+
+        <div class="log-stat-grid" id="log-stat-grid"></div>
+
+        <h2 class="log-section-title" data-i18n="log.progressTitle">撮影の進捗（被験者 × 条件 × 反復）</h2>
+        <div class="log-table-wrap">
+            <table class="score-table log-table">
+                <thead>
+                    <tr>
+                        <th data-i18n="log.colSubject">被験者</th>
+                        <th data-i18n="log.colCondition">条件</th>
+                        <th data-i18n="log.colTrial">反復</th>
+                        <th data-i18n="log.colItems">項目</th>
+                        <th data-i18n="log.colTotal">合計</th>
+                        <th data-i18n="log.colDate">日付</th>
+                    </tr>
+                </thead>
+                <tbody id="log-progress-body"></tbody>
+            </table>
+        </div>
+
+        <h2 class="log-section-title" data-i18n="log.recordsTitle">記録（新しい順・最大50件）</h2>
+        <div class="log-table-wrap">
+            <table class="score-table log-table">
+                <thead>
+                    <tr>
+                        <th data-i18n="log.colTime">日時</th>
+                        <th data-i18n="log.colSubject">被験者</th>
+                        <th data-i18n="log.colCondition">条件</th>
+                        <th data-i18n="log.colTrial">反復</th>
+                        <th data-i18n="log.colItem">項目</th>
+                        <th data-i18n="log.colScore">点</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody id="log-records-body"></tbody>
+            </table>
+        </div>
+
+        <h2 class="log-section-title" data-i18n="log.exportTitle">書き出し</h2>
+        <div class="log-export-grid">
+            <button id="btn-export-long" class="small-btn" data-i18n="log.exportLong">CSV（long形式・生データ）</button>
+            <button id="btn-export-wide" class="small-btn" data-i18n="log.exportWide">CSV（wide形式・10項目スコア）</button>
+            <button id="btn-export-summary" class="small-btn" data-i18n="log.exportSummary">CSV（要約統計・平均±SD）</button>
+            <button id="btn-export-json" class="small-btn" data-i18n="log.exportJson">JSONバックアップ</button>
+            <button id="btn-import-json" class="small-btn" data-i18n="log.importJson">JSONを取り込む</button>
+            <button id="btn-clear-log" class="small-btn log-danger" data-i18n="log.clear">記録を全消去</button>
+        </div>
+        <input type="file" id="log-import-file" accept="application/json,.json" class="hidden">
+
+        <button id="btn-log-home" class="action-btn btn-home" data-i18n="buttons.home">評価選択画面に戻る</button>
     </div>
 
     <div id="pdf-root" class="pdf-root"></div>
