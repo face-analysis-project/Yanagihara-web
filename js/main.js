@@ -1,4 +1,8 @@
-﻿import { FilesetResolver, FaceLandmarker } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision/vision_bundle.js";
+﻿// バージョンは必ず固定する。
+// 無指定にすると CDN が最新版を返すため、2026-07-28 の @mediapipe/tasks-vision@1.0.0 公開時に
+// vision_bundle.js が ESM から UMD に変わり、アプリ全体が読み込めなくなった。
+// 0.10.35 は ESM (.mjs) を提供する最後の 0.10 系安定版。
+import { FilesetResolver, FaceLandmarker } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.35/vision_bundle.mjs";
 import { calcMmPerPx, getCoord } from './utils.js';
 import { CFG } from './config.js';
 import { RestEvaluator } from './modules/eval_rest.js';
@@ -17,11 +21,7 @@ import {
     buildMetrics,
     downloadText,
     localDateString,
-    conditionLabel,
-    sexLabel,
-    CONDITIONS,
-    SEXES,
-    SIDES
+    SEXES
 } from './modules/measurement_log.js';
 import { fmt } from './modules/stats.js';
 
@@ -69,8 +69,6 @@ const logEnabledInput = document.getElementById('log-enabled');
 const logSubjectIdInput = document.getElementById('log-subject-id');
 const logAgeInput = document.getElementById('log-age');
 const logSexSelect = document.getElementById('log-sex');
-const logConditionSelect = document.getElementById('log-condition');
-const logSideSelect = document.getElementById('log-side');
 const logTrialSelect = document.getElementById('log-trial');
 const logConsentInput = document.getElementById('log-consent');
 const logStatusEl = document.getElementById('log-status');
@@ -668,14 +666,12 @@ const I18N = {
         'log.subjectId': '被験者ID（匿名化）',
         'log.age': '年齢',
         'log.sex': '性別',
-        'log.condition': '条件',
-        'log.side': '麻痺側（擬似麻痺で抑制する側）',
         'log.trial': '反復回数',
         'log.consent': '顔写真掲載への書面同意（署名済み）',
         'log.openLog': '記録一覧・書き出し',
         'log.saveImage': '画像を保存',
         'log.title': '記録一覧・書き出し',
-        'log.progressTitle': '撮影の進捗（被験者 × 条件 × 反復）',
+        'log.progressTitle': '撮影の進捗（被験者 × 反復）',
         'log.recordsTitle': '記録（新しい順・最大50件）',
         'log.exportTitle': '書き出し',
         'log.exportLong': 'CSV（long形式・生データ）',
@@ -685,7 +681,6 @@ const I18N = {
         'log.importJson': 'JSONを取り込む',
         'log.clear': '記録を全消去',
         'log.colSubject': '被験者',
-        'log.colCondition': '条件',
         'log.colTrial': '反復',
         'log.colItems': '項目',
         'log.colTotal': '合計',
@@ -699,14 +694,14 @@ const I18N = {
         'log.statComplete': '10項目完了',
         'log.statSuperseded': '再撮影で無効',
         'log.statElapsed': '処理時間 平均',
-        'log.badgeOn': '記録中: {subject} / {condition} / 反復{trial}',
+        'log.badgeOn': '記録中: {subject} / 反復{trial}',
         'log.badgeNoId': '被験者IDを入力してください',
         'log.badgeOff': '記録OFF',
-        'log.hintReady': '結果が出るたびに自動で記録されます。同じ 被験者×条件×反復×項目 を撮り直すと、前の記録は「再撮影で無効」になり集計から外れます。',
+        'log.hintReady': '結果が出るたびに自動で記録されます。同じ 被験者×反復×項目 を撮り直すと、前の記録は「再撮影で無効」になり集計から外れます。',
         'log.hintNoId': '被験者IDが未入力のため記録されません。IDを入れてから撮影してください。',
         'log.hintOff': '記録はOFFです。チェックを入れると計測結果が保存されます。',
         'log.hintQuota': '保存領域が上限に達しました。JSONバックアップを取ってから記録を消去してください。',
-        'log.noteSaved': '記録しました: {subject} / {condition} / 反復{trial} / {item}',
+        'log.noteSaved': '記録しました: {subject} / 反復{trial} / {item}',
         'log.noteSkipped': '未記録（{reason}）',
         'log.reasonNoId': '被験者ID未入力',
         'log.reasonOff': '記録OFF',
@@ -764,14 +759,12 @@ const I18N = {
         'log.subjectId': 'Subject ID (anonymized)',
         'log.age': 'Age',
         'log.sex': 'Sex',
-        'log.condition': 'Condition',
-        'log.side': 'Palsy side (side suppressed in simulated palsy)',
         'log.trial': 'Repetition',
         'log.consent': 'Written consent for photo publication (signed)',
         'log.openLog': 'Records / export',
         'log.saveImage': 'Save image',
         'log.title': 'Records / Export',
-        'log.progressTitle': 'Capture progress (subject × condition × repetition)',
+        'log.progressTitle': 'Capture progress (subject × repetition)',
         'log.recordsTitle': 'Records (newest first, up to 50)',
         'log.exportTitle': 'Export',
         'log.exportLong': 'CSV (long format, raw data)',
@@ -781,7 +774,6 @@ const I18N = {
         'log.importJson': 'Import JSON',
         'log.clear': 'Delete all records',
         'log.colSubject': 'Subject',
-        'log.colCondition': 'Condition',
         'log.colTrial': 'Rep.',
         'log.colItems': 'Items',
         'log.colTotal': 'Total',
@@ -795,14 +787,14 @@ const I18N = {
         'log.statComplete': 'Complete (10 items)',
         'log.statSuperseded': 'Superseded by retake',
         'log.statElapsed': 'Mean processing time',
-        'log.badgeOn': 'Recording: {subject} / {condition} / rep. {trial}',
+        'log.badgeOn': 'Recording: {subject} / rep. {trial}',
         'log.badgeNoId': 'Enter a subject ID',
         'log.badgeOff': 'Logging OFF',
-        'log.hintReady': 'Every result is logged automatically. Re-capturing the same subject × condition × repetition × item marks the previous record as superseded and excludes it from the summary.',
+        'log.hintReady': 'Every result is logged automatically. Re-capturing the same subject × repetition × item marks the previous record as superseded and excludes it from the summary.',
         'log.hintNoId': 'Nothing is logged until a subject ID is entered.',
         'log.hintOff': 'Logging is off. Tick the box to store measurement results.',
         'log.hintQuota': 'Storage limit reached. Export a JSON backup, then clear the records.',
-        'log.noteSaved': 'Logged: {subject} / {condition} / rep. {trial} / {item}',
+        'log.noteSaved': 'Logged: {subject} / rep. {trial} / {item}',
         'log.noteSkipped': 'Not logged ({reason})',
         'log.reasonNoId': 'no subject ID',
         'log.reasonOff': 'logging off',
@@ -936,8 +928,6 @@ function syncLogPanel() {
     if (logAgeInput) logAgeInput.value = m.age ?? '';
     if (logConsentInput) logConsentInput.checked = m.consent === true;
     fillSelect(logSexSelect, SEXES, m.sex);
-    fillSelect(logConditionSelect, CONDITIONS, m.condition);
-    fillSelect(logSideSelect, SIDES, m.paralysisSide);
     fillSelect(logTrialSelect, TRIAL_OPTIONS, m.trial);
     updateLogPanelStatus();
 }
@@ -960,11 +950,7 @@ function updateLogPanelStatus() {
         hint = t('log.hintNoId');
         tone = 'warn';
     } else {
-        badge = t('log.badgeOn', {
-            subject,
-            condition: conditionLabel(m.condition, currentLang),
-            trial: m.trial
-        });
+        badge = t('log.badgeOn', { subject, trial: m.trial });
         hint = t('log.hintReady');
         tone = 'ok';
     }
@@ -993,8 +979,6 @@ function bindLogPanel() {
     logSubjectIdInput?.addEventListener('input', () => saveAndRefresh({ subjectId: logSubjectIdInput.value }));
     logAgeInput?.addEventListener('input', () => saveAndRefresh({ age: logAgeInput.value }));
     logSexSelect?.addEventListener('change', () => saveAndRefresh({ sex: logSexSelect.value }));
-    logConditionSelect?.addEventListener('change', () => saveAndRefresh({ condition: logConditionSelect.value }));
-    logSideSelect?.addEventListener('change', () => saveAndRefresh({ paralysisSide: logSideSelect.value }));
     logTrialSelect?.addEventListener('change', () => saveAndRefresh({ trial: Number(logTrialSelect.value) || 1 }));
 
     btnOpenLog?.addEventListener('click', showLogView);
@@ -1007,7 +991,6 @@ function updateResultLogNote(record) {
     if (record) {
         resultLogNote.textContent = t('log.noteSaved', {
             subject: record.subjectId,
-            condition: conditionLabel(record.condition, currentLang),
             trial: record.trial,
             item: getModeName(record.itemId)
         });
@@ -1035,7 +1018,7 @@ function currentImageTargets() {
 function imageFilename(suffix) {
     const m = measurementLog.meta;
     const subject = String(m.subjectId ?? '').trim() || 'nosubject';
-    const parts = [subject, m.condition, `t${m.trial}`, currentMode ?? 'item'];
+    const parts = [subject, `t${m.trial}`, currentMode ?? 'item'];
     if (suffix) parts.push(suffix);
     parts.push(localDateString().replace(/-/g, ''));
     return `${parts.join('_')}.png`;
@@ -1106,13 +1089,12 @@ function renderLogView() {
         const runs = measurementLog.groupedRuns();
         logProgressBody.innerHTML = '';
         if (runs.length === 0) {
-            logProgressBody.innerHTML = `<tr><td colspan="6" class="log-empty">${t('log.empty')}</td></tr>`;
+            logProgressBody.innerHTML = `<tr><td colspan="5" class="log-empty">${t('log.empty')}</td></tr>`;
         } else {
             runs.forEach(run => {
                 const tr = document.createElement('tr');
                 if (!run.complete) tr.classList.add('log-row-incomplete');
                 tr.innerHTML = `<td>${run.subjectId}</td>`
-                    + `<td>${conditionLabel(run.condition, currentLang)}</td>`
                     + `<td>${run.trial}</td>`
                     + `<td>${run.itemsDone} / ${ALL_STEPS.length}</td>`
                     + `<td>${run.totalScore} / ${ALL_STEPS.length * 4}</td>`
@@ -1126,7 +1108,7 @@ function renderLogView() {
         const recent = measurementLog.records.slice().reverse().slice(0, 50);
         logRecordsBody.innerHTML = '';
         if (recent.length === 0) {
-            logRecordsBody.innerHTML = `<tr><td colspan="7" class="log-empty">${t('log.empty')}</td></tr>`;
+            logRecordsBody.innerHTML = `<tr><td colspan="6" class="log-empty">${t('log.empty')}</td></tr>`;
         } else {
             recent.forEach(r => {
                 const tr = document.createElement('tr');
@@ -1134,7 +1116,6 @@ function renderLogView() {
                 const time = r.timestamp.slice(5, 16).replace('T', ' ');
                 tr.innerHTML = `<td>${time}</td>`
                     + `<td>${r.subjectId}</td>`
-                    + `<td>${conditionLabel(r.condition, currentLang)}</td>`
                     + `<td>${r.trial}</td>`
                     + `<td>${getModeName(r.itemId)}${r.superseded ? ' *' : ''}</td>`
                     + `<td>${r.itemScore ?? ''}</td>`
@@ -1212,7 +1193,8 @@ async function init() {
     applyLanguage();
 
     // MediaPipeロード
-    const vision = await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision/wasm");
+    // wasm も JS バンドルと同じバージョンに固定する（食い違うと実行時に落ちる）
+    const vision = await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.35/wasm");
     faceLandmarker = await FaceLandmarker.createFromOptions(vision, {
         baseOptions: {
             modelAssetPath: `https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task`,

@@ -1,18 +1,17 @@
 // 研究記録用ログ
-// 撮影1回（被験者 × 条件 × 反復 × 項目）ごとに1レコードを localStorage に保存し、
+// 撮影1回（被験者 × 反復 × 項目）ごとに1レコードを localStorage に保存し、
 // 解析用に CSV（long / wide / summary）で書き出す。
 // 画像は容量が大きいため保存しない（結果画面の「画像を保存」から個別に書き出す）。
+//
+// 本測定は正常時のみ。擬似麻痺の条件分けは行わない（v2 で廃止）。
 
-import { mean, sd, count, fmt } from './stats.js';
+import { mean, sd, fmt } from './stats.js';
 
-const RECORDS_KEY = 'yanagihara_log_records_v1';
-const META_KEY = 'yanagihara_log_meta_v1';
-export const LOG_SCHEMA_VERSION = 1;
-
-export const CONDITIONS = [
-    { value: 'normal', ja: '正常時', en: 'Normal' },
-    { value: 'pseudo', ja: '擬似麻痺', en: 'Simulated palsy' }
-];
+const RECORDS_KEY = 'yanagihara_log_records_v2';
+const LEGACY_RECORDS_KEY = 'yanagihara_log_records_v1';
+const META_KEY = 'yanagihara_log_meta_v2';
+const LEGACY_META_KEY = 'yanagihara_log_meta_v1';
+export const LOG_SCHEMA_VERSION = 2;
 
 export const SEXES = [
     { value: 'female', ja: '女性', en: 'Female' },
@@ -21,20 +20,13 @@ export const SEXES = [
     { value: 'na', ja: '無回答', en: 'Not stated' }
 ];
 
-export const SIDES = [
-    { value: 'right', ja: '右', en: 'Right' },
-    { value: 'left', ja: '左', en: 'Left' }
-];
-
 function labelOf(list, value, lang = 'ja') {
     const hit = list.find(x => x.value === value);
     if (!hit) return value ?? '';
     return lang === 'en' ? hit.en : hit.ja;
 }
 
-export function conditionLabel(value, lang = 'ja') { return labelOf(CONDITIONS, value, lang); }
 export function sexLabel(value, lang = 'ja') { return labelOf(SEXES, value, lang); }
-export function sideLabel(value, lang = 'ja') { return labelOf(SIDES, value, lang); }
 
 // --- 評価モジュールの extras → 解析用の数値指標に正規化 ---------------------
 // key: CSV の列名（ASCII固定）/ label: 人が読む名前 / unit: 単位 / scored: 採点に使われた指標か
@@ -174,8 +166,30 @@ export class MeasurementLog {
     #loadRecords() {
         try {
             const raw = localStorage.getItem(RECORDS_KEY);
-            const parsed = raw ? JSON.parse(raw) : [];
-            return Array.isArray(parsed) ? parsed : [];
+            if (raw) {
+                const parsed = JSON.parse(raw);
+                return Array.isArray(parsed) ? parsed : [];
+            }
+            return this.#migrateLegacyRecords();
+        } catch {
+            return [];
+        }
+    }
+
+    /**
+     * v1（擬似麻痺あり）の記録を引き継ぐ。
+     * 本測定は正常時のみになったため、擬似麻痺のレコードは取り込まない。
+     * 元データは v1 のキーに残すので、必要なら手動で取り出せる。
+     */
+    #migrateLegacyRecords() {
+        try {
+            const raw = localStorage.getItem(LEGACY_RECORDS_KEY);
+            if (!raw) return [];
+            const old = JSON.parse(raw);
+            if (!Array.isArray(old)) return [];
+            return old
+                .filter(r => r && (r.condition === undefined || r.condition === 'normal'))
+                .map(({ condition, paralysisSide, ...rest }) => ({ ...rest, schemaVersion: LOG_SCHEMA_VERSION }));
         } catch {
             return [];
         }
@@ -188,13 +202,14 @@ export class MeasurementLog {
             age: '',
             sex: 'na',
             consent: false,
-            condition: 'normal',
-            paralysisSide: 'right',
             trial: 1
         };
         try {
-            const raw = localStorage.getItem(META_KEY);
-            return raw ? { ...defaults, ...JSON.parse(raw) } : defaults;
+            const raw = localStorage.getItem(META_KEY) ?? localStorage.getItem(LEGACY_META_KEY);
+            if (!raw) return defaults;
+            // 旧キーから拾った場合は廃止した項目を落とす
+            const { condition, paralysisSide, ...saved } = JSON.parse(raw);
+            return { ...defaults, ...saved };
         } catch {
             return defaults;
         }
@@ -230,7 +245,7 @@ export class MeasurementLog {
     }
 
     /**
-     * 1回の撮影結果を記録する。同じ 被験者/条件/反復/項目 の既存レコードは
+     * 1回の撮影結果を記録する。同じ 被験者/反復/項目 の既存レコードは
      * 「再撮影で置き換えられた」とみなし superseded=true にして集計から外す。
      */
     add(entry) {
@@ -248,8 +263,6 @@ export class MeasurementLog {
             age: m.age === '' || m.age === null ? null : Number(m.age),
             sex: m.sex,
             consent: m.consent === true,
-            condition: m.condition,
-            paralysisSide: m.paralysisSide,
             trial: Number(m.trial) || 1,
             itemId: entry.itemId,
             itemName: this.itemName(entry.itemId),
@@ -278,7 +291,6 @@ export class MeasurementLog {
 
     #sameSlot(a, b) {
         return a.subjectId === b.subjectId
-            && a.condition === b.condition
             && Number(a.trial) === Number(b.trial)
             && a.itemId === b.itemId;
     }
@@ -299,21 +311,19 @@ export class MeasurementLog {
         this.#persistRecords();
     }
 
-    /** 被験者 × 条件 × 反復 でまとめた行（wide / 進捗表示の共通土台） */
+    /** 被験者 × 反復 でまとめた行（wide / 進捗表示の共通土台） */
     groupedRuns() {
         const map = new Map();
         for (const r of this.activeRecords()) {
-            const key = `${r.subjectId} ${r.condition} ${r.trial}`;
+            const key = `${r.subjectId} ${r.trial}`;
             if (!map.has(key)) {
                 map.set(key, {
                     key,
                     subjectId: r.subjectId,
-                    condition: r.condition,
                     trial: Number(r.trial),
                     age: r.age,
                     sex: r.sex,
                     consent: r.consent,
-                    paralysisSide: r.paralysisSide,
                     captureDate: r.captureDate,
                     byItem: new Map()
                 });
@@ -341,7 +351,6 @@ export class MeasurementLog {
             })
             .sort((a, b) =>
                 a.subjectId.localeCompare(b.subjectId)
-                || a.condition.localeCompare(b.condition)
                 || a.trial - b.trial);
     }
 
@@ -373,7 +382,7 @@ export class MeasurementLog {
         const header = [
             'record_id', 'session_id', 'run_id', 'timestamp', 'capture_date',
             'subject_id', 'age', 'sex', 'sex_label', 'consent',
-            'condition', 'condition_label', 'paralysis_side', 'trial',
+            'trial',
             'item_id', 'item_name', 'item_score', 'score_sum', 'score_count',
             'metric_key', 'metric_label', 'metric_value', 'metric_unit', 'metric_score', 'metric_scored',
             'elapsed_total_ms', 'analysis_ms', 'mm_per_px', 'canvas_w', 'canvas_h',
@@ -386,7 +395,7 @@ export class MeasurementLog {
             const base = [
                 r.recordId, r.sessionId, r.runId ?? '', r.timestamp, r.captureDate,
                 r.subjectId, r.age ?? '', r.sex, sexLabel(r.sex), r.consent ? 1 : 0,
-                r.condition, conditionLabel(r.condition), r.paralysisSide, r.trial,
+                r.trial,
                 r.itemId, r.itemName, r.itemScore ?? '', r.scoreSum ?? '', r.scoreCount ?? ''
             ];
             const tail = [
@@ -410,11 +419,10 @@ export class MeasurementLog {
         return toCsv(rows);
     }
 
-    /** wide形式: 被験者×条件×反復=1行。10項目のスコアと合計40点満点。 */
+    /** wide形式: 被験者×反復=1行。10項目のスコアと合計40点満点。 */
     toWideCsv() {
         const header = [
-            'subject_id', 'age', 'sex', 'sex_label', 'consent', 'capture_date',
-            'condition', 'condition_label', 'paralysis_side', 'trial',
+            'subject_id', 'age', 'sex', 'sex_label', 'consent', 'capture_date', 'trial',
             ...this.items.map(i => `${i.id}_score`),
             'total_score', 'max_score', 'items_recorded', 'complete',
             'elapsed_total_ms_mean', 'analysis_ms_mean'
@@ -423,8 +431,7 @@ export class MeasurementLog {
 
         for (const g of this.groupedRuns()) {
             rows.push([
-                g.subjectId, g.age ?? '', g.sex, sexLabel(g.sex), g.consent ? 1 : 0, g.captureDate,
-                g.condition, conditionLabel(g.condition), g.paralysisSide, g.trial,
+                g.subjectId, g.age ?? '', g.sex, sexLabel(g.sex), g.consent ? 1 : 0, g.captureDate, g.trial,
                 ...this.items.map(i => g.byItem.get(i.id)?.itemScore ?? ''),
                 g.totalScore, this.items.length * 4, g.itemsDone, g.complete ? 1 : 0,
                 fmt(g.elapsedMean, 0), fmt(g.analysisMean, 0)
@@ -434,75 +441,110 @@ export class MeasurementLog {
     }
 
     /**
-     * summary形式: block 列で 3種類の集計を1ファイルにまとめる。
-     *  - subject_condition_total : 被験者ごとの反復間ばらつき（再現性のSD）
-     *  - condition_total         : 被験者間の合計スコア 平均±SD
-     *  - condition_item          : 項目ごとの被験者間 平均±SD
+     * summary形式: block 列で複数の集計を1ファイルにまとめる。
+     *  - subject_total          : 被験者ごとの合計スコア（反復間のSD＝再現性）
+     *  - overall_total          : 被験者間の合計スコア 平均±SD（被験者内は反復の平均を代表値にする）
+     *  - item_score             : 項目ごとの被験者間 平均±SD
+     *  - item_score_repeat_sd   : 項目ごとの反復間SD（被験者内SDを平均したもの）
+     *  - metric_value           : 計測値（mm/deg/%）の被験者間 平均±SD ← 図5の作図用
+     *  - metric_value_repeat_sd : 計測値の反復間SD
+     *  - processing_time        : 撮影開始〜結果表示 / 解析のみ
      */
     toSummaryCsv() {
-        const header = ['block', 'subject_id', 'condition', 'condition_label', 'item_id', 'item_name', 'n', 'mean', 'sd', 'min', 'max'];
+        const header = ['block', 'subject_id', 'item_id', 'item_name', 'metric_key', 'unit', 'n', 'mean', 'sd', 'min', 'max'];
         const rows = [header];
-        const runs = this.groupedRuns();
 
-        const push = (block, subjectId, condition, itemId, itemName, values, digits = 2) => {
-            const n = count(values);
-            if (n === 0) return;
+        const push = (block, subjectId, itemId, itemName, metricKey, unit, values, digits = 2) => {
+            const xs = (values ?? []).filter(v => Number.isFinite(v));
+            if (xs.length === 0) return;
             rows.push([
-                block, subjectId, condition, conditionLabel(condition), itemId, itemName,
-                n, fmt(mean(values), digits), fmt(sd(values), digits),
-                fmt(Math.min(...values.filter(Number.isFinite)), digits),
-                fmt(Math.max(...values.filter(Number.isFinite)), digits)
+                block, subjectId, itemId, itemName, metricKey, unit,
+                xs.length, fmt(mean(xs), digits), fmt(sd(xs), digits),
+                fmt(Math.min(...xs), digits), fmt(Math.max(...xs), digits)
             ]);
         };
 
-        // 1) 被験者×条件: 反復撮影した合計スコアのばらつき
-        const bySubjCond = new Map();
-        for (const g of runs) {
-            const key = `${g.subjectId} ${g.condition}`;
-            if (!bySubjCond.has(key)) bySubjCond.set(key, { subjectId: g.subjectId, condition: g.condition, totals: [], perItem: new Map() });
-            const bucket = bySubjCond.get(key);
-            if (g.complete) bucket.totals.push(g.totalScore);
+        // 被験者ごとに、反復撮影を束ねる
+        const bySubject = new Map();
+        for (const g of this.groupedRuns()) {
+            if (!bySubject.has(g.subjectId)) {
+                bySubject.set(g.subjectId, { totals: [], perItem: new Map(), perMetric: new Map() });
+            }
+            const b = bySubject.get(g.subjectId);
+            if (g.complete) b.totals.push(g.totalScore);
+
             for (const item of this.items) {
-                const score = g.byItem.get(item.id)?.itemScore;
-                if (!Number.isFinite(score)) continue;
-                if (!bucket.perItem.has(item.id)) bucket.perItem.set(item.id, []);
-                bucket.perItem.get(item.id).push(score);
+                const rec = g.byItem.get(item.id);
+                if (!rec) continue;
+
+                if (Number.isFinite(rec.itemScore)) {
+                    if (!b.perItem.has(item.id)) b.perItem.set(item.id, []);
+                    b.perItem.get(item.id).push(rec.itemScore);
+                }
+                for (const mt of rec.metrics ?? []) {
+                    if (!Number.isFinite(mt.value)) continue;
+                    // 軽い閉眼と強い閉眼は同じ評価クラス＝同じ metric key を返すため、
+                    // 項目IDと組にしないと2項目が1行に混ざってしまう。
+                    const key = `${item.id}.${mt.key}`;
+                    if (!b.perMetric.has(key)) {
+                        b.perMetric.set(key, { itemId: item.id, itemName: item.name, metricKey: mt.key, unit: mt.unit, values: [] });
+                    }
+                    b.perMetric.get(key).values.push(mt.value);
+                }
             }
         }
-        for (const b of bySubjCond.values()) {
-            push('subject_condition_total', b.subjectId, b.condition, 'total', '合計スコア', b.totals);
+
+        // 1) 被験者ごとの合計スコア（反復間SD＝再現性）
+        for (const [subjectId, b] of bySubject) {
+            push('subject_total', subjectId, 'total', '合計スコア', '', 'point', b.totals);
         }
 
-        // 2) 条件ごと: 被験者間の合計スコア（被験者内は反復の平均を代表値にする）
-        const byCondTotals = new Map();
-        for (const b of bySubjCond.values()) {
-            const m = mean(b.totals);
-            if (m === null) continue;
-            if (!byCondTotals.has(b.condition)) byCondTotals.set(b.condition, []);
-            byCondTotals.get(b.condition).push(m);
-        }
-        for (const [condition, values] of byCondTotals) {
-            push('condition_total', '(all)', condition, 'total', '合計スコア', values);
-        }
+        // 2) 被験者間の合計スコア
+        const subjectTotals = [...bySubject.values()].map(b => mean(b.totals)).filter(Number.isFinite);
+        push('overall_total', '(all)', 'total', '合計スコア', '', 'point', subjectTotals);
 
-        // 3) 条件×項目: 被験者間の項目スコア
+        // 3-4) 項目スコア: 被験者間の分布と、反復間SD
         for (const item of this.items) {
-            const byCond = new Map();
-            for (const b of bySubjCond.values()) {
-                const m = mean(b.perItem.get(item.id) ?? []);
-                if (m === null) continue;
-                if (!byCond.has(b.condition)) byCond.set(b.condition, []);
-                byCond.get(b.condition).push(m);
+            const subjectMeans = [];
+            const repeatSds = [];
+            for (const b of bySubject.values()) {
+                const vals = b.perItem.get(item.id);
+                if (!vals?.length) continue;
+                subjectMeans.push(mean(vals));
+                const s = sd(vals);
+                if (s !== null) repeatSds.push(s);
             }
-            for (const [condition, values] of byCond) {
-                push('condition_item', '(all)', condition, item.id, item.name, values);
-            }
+            push('item_score', '(all)', item.id, item.name, '', 'point', subjectMeans);
+            push('item_score_repeat_sd', '(all)', item.id, item.name, '', 'point', repeatSds);
         }
 
-        // 4) 処理時間
+        // 5-6) 計測値: 被験者間の分布（図5用）と、反復間SD
+        const metricOrder = [];
+        const metricInfo = new Map();
+        for (const b of bySubject.values()) {
+            for (const [key, info] of b.perMetric) {
+                if (!metricInfo.has(key)) { metricInfo.set(key, info); metricOrder.push(key); }
+            }
+        }
+        for (const key of metricOrder) {
+            const info = metricInfo.get(key);
+            const subjectMeans = [];
+            const repeatSds = [];
+            for (const b of bySubject.values()) {
+                const vals = b.perMetric.get(key)?.values;
+                if (!vals?.length) continue;
+                subjectMeans.push(mean(vals));
+                const s = sd(vals);
+                if (s !== null) repeatSds.push(s);
+            }
+            push('metric_value', '(all)', info.itemId, info.itemName, info.metricKey, info.unit, subjectMeans, 3);
+            push('metric_value_repeat_sd', '(all)', info.itemId, info.itemName, info.metricKey, info.unit, repeatSds, 3);
+        }
+
+        // 7) 処理時間
         const active = this.activeRecords();
-        push('processing_time', '(all)', 'all', 'elapsed_total_ms', '撮影開始〜結果表示(ms)', active.map(r => r.elapsedTotalMs), 0);
-        push('processing_time', '(all)', 'all', 'analysis_ms', '解析〜結果表示(ms)', active.map(r => r.analysisMs), 0);
+        push('processing_time', '(all)', 'all', '撮影開始〜結果表示', 'elapsed_total_ms', 'ms', active.map(r => r.elapsedTotalMs), 0);
+        push('processing_time', '(all)', 'all', '解析〜結果表示', 'analysis_ms', 'ms', active.map(r => r.analysisMs), 0);
 
         return toCsv(rows);
     }
